@@ -5,6 +5,9 @@
 // @description  每天自动发送续火消息，支持多用户、火花天数识别、自动重试、后端回调、历史日志。
 // @author       zk26
 // @match        https://www.douyin.com/chat*
+// @match        http://www.douyin.com/chat*
+// @match        https://douyin.com/chat*
+// @match        http://douyin.com/chat*
 // @icon         https://i0.hdslb.com/bfs/openplatform/fb882fb0f7380d7464cd00ed68ff73d194edea0e.png
 // @grant        GM_setValue
 // @grant        GM_getValue
@@ -19,6 +22,7 @@
 
 (function () {
   'use strict';
+  console.log('[DFH] 续火花助手脚本已加载, URL:', location.href);
 
   // ============================================================
   // §1  Utils
@@ -962,8 +966,16 @@
       p.id = 'dfh-panel'; p.className = 'dfh-win';
       p.style.width = '380px';
       const savedTop = c.panelTop, savedLeft = c.panelLeft;
-      if (savedTop != null && savedLeft != null) { p.style.top = savedTop + 'px'; p.style.left = savedLeft + 'px'; }
-      else { p.style.top = '20px'; p.style.right = '20px'; }
+      const panelW = 380, panelH = 600, margin = 20;
+      if (savedTop != null && savedLeft != null) {
+        const maxLeft = window.innerWidth - panelW - margin;
+        const maxTop = window.innerHeight - 100;
+        p.style.top = Math.max(margin, Math.min(savedTop, maxTop)) + 'px';
+        p.style.left = Math.max(margin, Math.min(savedLeft, maxLeft)) + 'px';
+      } else {
+        p.style.top = margin + 'px';
+        p.style.left = (window.innerWidth - panelW - margin) + 'px';
+      }
       p.innerHTML = `
 <div class="dfh-hdr" data-drag="1">
   <div class="dfh-traffic"><div class="dfh-dot dfh-dot-r" data-minimize="1" title="最小化"></div><div class="dfh-dot dfh-dot-y" data-minimize="1" title="最小化"></div><div class="dfh-dot dfh-dot-g" data-minimize="1" title="最小化"></div></div>
@@ -1446,6 +1458,19 @@
   // ============================================================
   const app = new App();
   window.__DFH_APP = app;
-  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => app.init());
-  else app.init();
+  const boot = () => {
+    if (!document.body) { setTimeout(boot, 100); return; }
+    app.init();
+    // 防止面板被页面框架隐藏：3秒后检查面板是否存在
+    setTimeout(() => {
+      const p = document.getElementById('dfh-panel');
+      const r = document.getElementById('dfh-reopen');
+      if (!p && !r) {
+        console.warn('[DFH] 面板未创建，尝试重新初始化');
+        app.ui.create();
+      }
+    }, 3000);
+  };
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
+  else boot();
 })();

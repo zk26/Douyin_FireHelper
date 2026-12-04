@@ -1,0 +1,221 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:orientation="vertical"
+    android:background="@color/dfh_bg"
+    android:padding="16dp"
+    tools:context=".MainActivity">
+
+    <TextView
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="抖音续火助手"
+        android:textColor="@color/dfh_text"
+        android:textSize="24sp"
+        android:textStyle="bold" />
+
+    <TextView
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="2dp"
+        android:layout_marginBottom="12dp"
+        android:text="本地后台续火 · WebView 自动化"
+        android:textColor="@color/dfh_text_dim"
+        android:textSize="13sp" />
+
+    <ScrollView
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:fillViewport="true"
+        android:scrollbars="none">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical">
+
+            <!-- Cookie 区块 -->
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="8dp"
+                android:text="Cookie（登录凭证）"
+                android:textColor="@color/dfh_secondary"
+                android:textSize="14sp"
+                android:textStyle="bold" />
+
+            <EditText
+                android:id="@+id/cookie_input"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:background="@drawable/bg_input"
+                android:gravity="top"
+                android:hint="粘贴 douyin.com 的完整 Cookie…"
+                android:inputType="textMultiLine"
+                android:minLines="3"
+                android:textColor="@color/dfh_text"
+                android:textColorHint="@color/dfh_text_dim"
+                android:textSize="12sp" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:orientation="horizontal">
+
+                <Button
+                    android:id="@+id/btn_save_cookie"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginEnd="8dp"
+                    android:layout_weight="1"
+                    android:backgroundTint="@color/dfh_surface_2"
+                    android:text="保存 Cookie"
+                    android:textColor="@color/dfh_text" />
+
+                <Button
+                    android:id="@+id/btn_login"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:backgroundTint="@color/dfh_primary"
+                    android:text="登录获取"
+                    android:textColor="@color/dfh_on_primary" />
+            </LinearLayout>
+
+            <!-- 配置区块 -->
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="20dp"
+                android:layout_marginBottom="8dp"
+                android:text="续火配置"
+                android:textColor="@color/dfh_secondary"
+                android:textSize="14sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="4dp"
+                android:text="目标用户（每行一个）"
+                android:textColor="@color/dfh_text_dim"
+                android:textSize="12sp" />
+
+            <EditText
+                android:id="@+id/users_input"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:background="@drawable/bg_input"
+                android:gravity="top"
+                android:hint="用户名1&#10;用户名2"
+                android:inputType="textMultiLine"
+                android:minLines="2"
+                android:textColor="@color/dfh_text"
+                android:textColorHint="@color/dfh_text_dim"
+                android:textSize="13sp" />
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:layout_marginBottom="4dp"
+                android:text="发送时间（HH:mm:ss，留空用默认）"
+                android:textColor="@color/dfh_text_dim"
+                android:textSize="12sp" />
+
+            <EditText
+                android:id="@+id/time_input"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:background="@drawable/bg_input"
+                android:hint="00:01:00"
+                android:inputType="text"
+                android:textColor="@color/dfh_text"
+                android:textColorHint="@color/dfh_text_dim"
+                android:textSize="13sp" />
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:layout_marginBottom="4dp"
+                android:text="自定义消息（留空用默认）"
+                android:textColor="@color/dfh_text_dim"
+                android:textSize="12sp" />
+
+            <EditText
+                android:id="@+id/msg_input"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:background="@drawable/bg_input"
+                android:hint="续火 | 火花已续 [天数] 天"
+                android:inputType="text"
+                android:textColor="@color/dfh_text"
+                android:textColorHint="@color/dfh_text_dim"
+                android:textSize="13sp" />
+
+            <Button
+                android:id="@+id/btn_apply_config"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:backgroundTint="@color/dfh_surface_2"
+                android:text="应用配置"
+                android:textColor="@color/dfh_text" />
+
+            <!-- 引擎控制 -->
+            <Button
+                android:id="@+id/btn_engine"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="20dp"
+                android:backgroundTint="@color/dfh_primary"
+                android:text="启动引擎"
+                android:textColor="@color/dfh_on_primary"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/status_text"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:text="未启动"
+                android:textColor="@color/dfh_text_dim"
+                android:textSize="13sp" />
+
+        </LinearLayout>
+    </ScrollView>
+
+    <!-- 日志控制台 -->
+    <TextView
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="12dp"
+        android:layout_marginBottom="6dp"
+        android:text="运行日志"
+        android:textColor="@color/dfh_text"
+        android:textSize="14sp"
+        android:textStyle="bold" />
+
+    <ScrollView
+        android:id="@+id/log_scroll"
+        android:layout_width="match_parent"
+        android:layout_height="180dp"
+        android:background="@drawable/bg_card"
+        android:padding="10dp">
+
+        <TextView
+            android:id="@+id/log_text"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:fontFamily="monospace"
+            android:text="等待启动…"
+            android:textColor="@color/dfh_text_dim"
+            android:textSize="12sp" />
+    </ScrollView>
+
+</LinearLayout>

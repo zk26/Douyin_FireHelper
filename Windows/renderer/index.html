@@ -1,0 +1,294 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; script-src 'self'; style-src 'self'">
+  <title>抖音续火助手</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <svg class="icon-sprite" aria-hidden="true">
+    <symbol id="i-dashboard" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/></symbol>
+    <symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.6-7 8-7s8 3 8 7"/></symbol>
+    <symbol id="i-friends" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c0-3.5 2.9-6 6.5-6s6.5 2.5 6.5 6"/><path d="M16 5.2a3.5 3.5 0 0 1 0 6.6"/><path d="M17 14.5c2.6.7 4.5 2.7 4.5 5.5"/></symbol>
+    <symbol id="i-task" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="4"/><path d="m8 12 3 3 5-6"/></symbol>
+    <symbol id="i-log" viewBox="0 0 24 24"><path d="M8 6h13M8 12h13M8 18h13"/><circle cx="4" cy="6" r="1"/><circle cx="4" cy="12" r="1"/><circle cx="4" cy="18" r="1"/></symbol>
+    <symbol id="i-settings" viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></symbol>
+    <symbol id="i-about" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.5"/></symbol>
+    <symbol id="i-code" viewBox="0 0 24 24"><path d="m8 8-4 4 4 4M16 8l4 4-4 4M14 5l-4 14"/></symbol>
+    <symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+    <symbol id="i-mini" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol>
+    <symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5.5v13l11-6.5z"/></symbol>
+    <symbol id="i-pause" viewBox="0 0 24 24"><path d="M8 5v14M16 5v14"/></symbol>
+    <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.4-5.7"/><path d="M20 4v5h-5"/></symbol>
+    <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3 4.5 6v6c0 4.6 3.1 8 7.5 9 4.4-1 7.5-4.4 7.5-9V6z"/><path d="m9 12 2 2 4-4"/></symbol>
+    <symbol id="i-lock" viewBox="0 0 24 24"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></symbol>
+    <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 3v12M7 10l5 5 5-5"/><path d="M4 21h16"/></symbol>
+    <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 14h10l1-14"/></symbol>
+    <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+    <symbol id="i-spark" viewBox="0 0 24 24"><path d="M12 3c.7 4.2 1.8 5.3 6 6-4.2.7-5.3 1.8-6 6-.7-4.2-1.8-5.3-6-6 4.2-.7 5.3-1.8 6-6z"/></symbol>
+  </svg>
+
+  <div class="app-shell">
+    <aside class="sidebar">
+      <div class="sidebar-brand"><img src="assets/logo.png" alt=""><span>续火助手</span></div>
+      <nav class="nav" id="nav">
+        <button class="nav-item active" data-target="dashboard"><svg><use href="#i-dashboard"/></svg><span>控制台</span></button>
+        <button class="nav-item" data-target="mine"><svg><use href="#i-user"/></svg><span>我的</span></button>
+        <button class="nav-item" data-target="friends"><svg><use href="#i-friends"/></svg><span>好友</span></button>
+        <button class="nav-item" data-target="tasks"><svg><use href="#i-task"/></svg><span>续火任务</span></button>
+        <button class="nav-item" data-target="logs"><svg><use href="#i-log"/></svg><span>日志</span></button>
+        <button class="nav-item" data-target="settings"><svg><use href="#i-settings"/></svg><span>设置</span></button>
+        <button class="nav-item" data-target="about"><svg><use href="#i-about"/></svg><span>关于</span></button>
+      </nav>
+      <div class="sidebar-foot"><span class="dot"></span>本地运行中</div>
+    </aside>
+
+    <main class="main">
+      <header class="topbar">
+        <div class="brand">
+          <img class="logo" src="assets/logo.png" alt="">
+          <div class="brand-text">
+            <h1>抖音续火助手</h1>
+            <p>本地常驻 · 自动续火</p>
+          </div>
+        </div>
+        <div class="topbar-right">
+          <div class="engine-status" id="engineStatus" data-status="stopped">
+            <span class="dot"></span><span id="engineStatusText">引擎未启动</span>
+          </div>
+        </div>
+      </header>
+
+      <div class="content" id="content">
+        <!-- 控制台 -->
+        <section class="view active" data-view="dashboard">
+          <div class="view-head">
+            <div><h2>控制台</h2><p>随时掌握续火运行状态</p></div>
+            <span class="chip soft" id="dashDate"></span>
+          </div>
+          <div class="resume-banner" id="resumeBanner" hidden>上次任务已中断，点击「立即发送」继续。</div>
+          <div class="hero-card">
+            <div class="hero-main">
+              <div class="hero-icon"><svg><use href="#i-spark"/></svg></div>
+              <div>
+                <div class="hero-title">今日续火进度</div>
+                <div class="hero-sub" id="heroSub">引擎就绪后自动开始</div>
+              </div>
+            </div>
+            <div class="hero-value" id="statProgress">0 / 0</div>
+          </div>
+          <div class="progressbar"><div class="progressbar-fill" id="progressFill"></div></div>
+          <div class="stat-grid">
+            <div class="stat"><span class="stat-label">当前状态</span><span class="stat-value" id="statState">等待中</span></div>
+            <div class="stat"><span class="stat-label">火花天数</span><span class="stat-value" id="statFireDays">-</span></div>
+            <div class="stat"><span class="stat-label">下次发送</span><span class="stat-value small" id="nextTimeText">-</span></div>
+            <div class="stat"><span class="stat-label">倒计时</span><span class="stat-value small" id="countdownText">--:--:--</span></div>
+          </div>
+          <div class="card">
+            <div class="card-head"><h3>快捷操作</h3><span class="hint">常驻运行时定时发送不会中断</span></div>
+            <div class="btn-row">
+              <button class="btn btn-primary" id="btnSendNow"><svg><use href="#i-spark"/></svg>立即发送</button>
+              <button class="btn btn-tonal" id="btnToggleAutoSend"><svg><use href="#i-clock"/></svg><span id="btnToggleAutoSendText">关·定时发送</span></button>
+              <button class="btn btn-tonal" id="btnTogglePause"><svg><use href="#i-pause"/></svg><span id="btnTogglePauseText">暂停/停止</span></button>
+              <button class="btn btn-tonal" id="btnToggleEngine"><svg><use href="#i-play"/></svg><span id="btnToggleEngineText">启动引擎</span></button>
+              <button class="btn btn-text" id="btnResetDay"><svg><use href="#i-refresh"/></svg>今日重置</button>
+            </div>
+          </div>
+          <div class="feature-grid">
+            <div class="feature"><span class="feature-dot teal"></span><b>后台常驻</b><p>关闭窗口后仍可继续运行</p></div>
+            <div class="feature"><span class="feature-dot orange"></span><b>定时发送</b><p>到点自动完成续火任务</p></div>
+            <div class="feature"><span class="feature-dot purple"></span><b>本地加密</b><p>数据只保存在你的电脑</p></div>
+          </div>
+        </section>
+
+        <!-- 我的 -->
+        <section class="view" data-view="mine">
+          <div class="view-head"><div><h2>我的</h2><p>账号凭证与本地数据</p></div></div>
+          <div class="card profile-card">
+            <img class="profile-avatar" src="assets/logo.png" alt="">
+            <div class="profile-info">
+              <h3>本地账户</h3>
+              <p>抖音网页版登录凭证仅保存在本机</p>
+            </div>
+            <span class="chip" id="cookieState">未配置</span>
+          </div>
+          <div class="card">
+            <div class="card-head"><h3>登录凭证</h3><span class="hint">登录成功后自动获取并加密保存</span></div>
+            <textarea id="cookieInput" class="input mono" rows="3" spellcheck="false" placeholder="粘贴 cookie，或点击下方按钮登录获取"></textarea>
+            <div class="btn-row">
+              <button class="btn btn-primary" id="btnLogin">打开登录窗口</button>
+              <button class="btn btn-tonal" id="btnSaveCookie">保存 Cookie</button>
+              <button class="btn btn-text" id="btnClearCookie">清除</button>
+            </div>
+          </div>
+          <div class="card">
+            <div class="card-head"><h3>本地存储</h3><span class="hint">AES-256-GCM 加密</span></div>
+            <div class="secure-grid">
+              <div class="secure-item"><svg><use href="#i-lock"/></svg><div><b>加密数据库</b><p>已启用 · 启动时自动创建</p></div></div>
+              <div class="secure-item"><svg><use href="#i-shield"/></svg><div><b>密钥独立保存</b><p>密钥与数据文件分开存储</p></div></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- 好友 -->
+        <section class="view" data-view="friends">
+          <div class="view-head"><div><h2>好友</h2><p>自动获取会话列表并勾选目标用户</p></div><span class="chip soft" id="userCount">0 / 0 人</span></div>
+          <div class="card">
+            <div class="card-head"><h3>目标用户</h3><span class="hint">勾选后自动保存到引擎与加密数据库</span></div>
+            <div class="btn-row">
+              <button class="btn btn-primary" id="btnFetchUsers"><svg><use href="#i-refresh"/></svg>获取用户列表</button>
+              <button class="btn btn-text" id="btnSelectAll">全选</button>
+              <button class="btn btn-text" id="btnSelectNone">取消全选</button>
+            </div>
+            <div id="userCheckList" class="user-check-list"><div class="user-empty">启动引擎后自动获取用户，也可手动添加</div></div>
+            <div class="btn-row user-add-row">
+              <input id="userManualInput" class="input" placeholder="手动添加用户名，回车确认">
+              <button class="btn btn-tonal" id="btnAddUser">添加</button>
+            </div>
+          </div>
+        </section>
+
+        <!-- 续火任务 -->
+        <section class="view" data-view="tasks">
+          <div class="view-head"><div><h2>续火任务</h2><p>发送时间与消息模板配置</p></div></div>
+          <div class="card">
+            <div class="card-head"><h3>基础配置</h3><span class="hint">保存后立即生效</span></div>
+            <div class="form-grid">
+              <label class="field"><span class="field-label">发送时间（HH:mm:ss）</span><input id="cfgSendTime" class="input" type="text" placeholder="00:01:00"></label>
+              <label class="field"><span class="field-label">默认火花天数</span><input id="cfgFireDays" class="input" type="number" min="0" step="1"></label>
+              <label class="field"><span class="field-label">每用户最大重试</span><input id="cfgMaxRetry" class="input" type="number" min="1" max="20" step="1"></label>
+              <div class="field">
+                <span class="field-label">发送模式</span>
+                <div class="radio-row">
+                  <label class="radio-option"><input type="radio" name="sendMode" id="cfgModeSequential" value="sequential" checked><span>顺序</span></label>
+                  <label class="radio-option"><input type="radio" name="sendMode" id="cfgModeRandom" value="random"><span>随机</span></label>
+                </div>
+              </div>
+            </div>
+            <label class="field">
+              <span class="field-label">📝 自定义消息</span>
+              <textarea id="cfgMessage" class="input mono" rows="3" spellcheck="false" placeholder="续火！！续火！！     🔥火花已续 [天数] 天"></textarea>
+              <span class="hint">可用占位符：[天数] — 火花持续天数（按用户自动匹配）</span>
+            </label>
+            <div class="form-grid">
+              <label class="field">
+                <span class="field-label">🔥 重燃好友消息</span>
+                <textarea id="cfgReignite" class="input mono" rows="3" spellcheck="false" placeholder="续火！！！ 🔥火花已断     重燃中 [重燃进度]"></textarea>
+                <span class="hint">占位符：[重燃进度] [重燃当前] [重燃总数] [天数]</span>
+              </label>
+              <label class="field">
+                <span class="field-label">⚠️ 火花即将消失消息</span>
+                <textarea id="cfgExpiring" class="input mono" rows="3" spellcheck="false" placeholder="快点续火！！！ 火花还有 [剩余天数]消失了！"></textarea>
+                <span class="hint">占位符：[剩余天数] [天数]</span>
+              </label>
+            </div>
+            <div class="btn-row">
+              <button class="btn btn-primary" id="btnSaveConfig">保存配置</button>
+              <label class="switch"><input type="checkbox" id="cfgAutoSend" checked><span class="track"></span><span class="switch-label">定时自动发送</span></label>
+            </div>
+          </div>
+        </section>
+
+        <!-- 日志 -->
+        <section class="view" data-view="logs">
+          <div class="view-head"><div><h2>运行日志</h2><p>最近 200 条运行记录</p></div></div>
+          <div class="card">
+            <div class="card-head"><h3>日志</h3><div class="btn-row"><button class="btn btn-text" id="btnClearLog">清空</button><button class="btn btn-text" id="btnExportLog"><svg><use href="#i-download"/></svg>导出</button></div></div>
+            <div class="log" id="log"></div>
+          </div>
+        </section>
+
+        <!-- 设置 -->
+        <section class="view" data-view="settings">
+          <div class="view-head"><div><h2>设置</h2><p>关闭行为、外观与数据管理</p></div></div>
+          <div class="card">
+            <div class="card-head"><h3>关闭主界面</h3><span class="hint">设置后自动保存</span></div>
+            <p class="desc">点击右上角关闭按钮时，可以选择最小化到托盘继续常驻，或退出程序。</p>
+            <div class="segmented" id="closeDefault">
+              <button data-value="ask" class="active">每次询问</button>
+              <button data-value="minimize">最小化</button>
+              <button data-value="quit">退出程序</button>
+            </div>
+            <label class="checkline"><input type="checkbox" id="closeRememberSetting"><span>不再提醒，以后默认使用上方选择</span></label>
+          </div>
+          <div class="card">
+            <div class="card-head"><h3>启动与外观</h3></div>
+            <label class="switch-row"><span><b>启动时自动运行引擎</b><small>打开程序后自动加载抖音会话列表</small></span><label class="switch"><input type="checkbox" id="setAutoStart"><span class="track"></span></label></label>
+            <label class="switch-row"><span><b>无头运行</b><small>默认隐藏抖音浏览器窗口，后台静默执行任务；关闭此项可打开调试窗口</small></span><label class="switch"><input type="checkbox" id="setHeadless" checked><span class="track"></span></label></label>
+            <label class="field"><span class="field-label">主题</span><select id="setTheme" class="input"><option value="auto">跟随系统</option><option value="light">浅色</option><option value="dark">深色</option></select></label>
+          </div>
+          <div class="card">
+            <div class="card-head"><h3>数据管理</h3><span class="hint">本地加密存储</span></div>
+            <p class="desc">清除后需要重新登录抖音，并重新选择目标用户。</p>
+            <button class="btn btn-danger" id="btnResetData"><svg><use href="#i-trash"/></svg>清除本地数据</button>
+          </div>
+        </section>
+
+        <!-- 关于 -->
+        <section class="view" data-view="about">
+          <div class="about-card">
+            <div class="about-hero">
+              <img class="about-logo" src="assets/logo.png" alt="">
+              <div class="about-hero-text">
+                <h2>抖音续火助手</h2>
+                <p class="version">版本 5.2.20 · Windows 便携版</p>
+                <div class="about-features">
+                  <span>本地常驻</span><span>定时发送</span><span>自动获取好友</span><span>加密存储</span>
+                </div>
+              </div>
+            </div>
+            <p class="about-desc">本地后台自动续火工具。软件常驻运行，按设定时间自动为勾选的好友发送续火消息；数据使用 AES-256-GCM 加密保存在本机。</p>
+            <div class="about-info-grid">
+              <div class="about-link-card">
+                <div class="about-link-icon"><svg><use href="#i-user"/></svg></div>
+                <div><b>我的主页</b><span>https://www.ikee002.top/</span></div>
+              </div>
+              <div class="about-link-card">
+                <div class="about-link-icon"><svg><use href="#i-code"/></svg></div>
+                <div><b>开源地址</b><span>https://github.com/zk26/Douyin_FireHelper</span></div>
+              </div>
+            </div>
+            <div class="sponsor-box">
+              <div class="sponsor-copy">
+                <h3>赞助一下作者</h3>
+                <p>如果这个项目对你有帮助，可以请作者喝杯咖啡。</p>
+              </div>
+              <img class="sponsor-qr" src="assets/sponsor.jpg" alt="赞助二维码">
+            </div>
+            <p class="about-foot">仅限个人本地使用 · 请遵守平台规则</p>
+          </div>
+        </section>
+      </div>
+    </main>
+
+  </div>
+
+  <div class="modal-backdrop" id="closeModal" hidden>
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="closeTitle">
+      <h3 id="closeTitle">关闭主界面</h3>
+      <p>程序可以继续在后台常驻，定时发送不会中断。</p>
+      <p class="modal-warning" id="closeRunningWarning" hidden>当前有任务正在发送。退出程序会终止本次任务；下次启动可以继续，但需要手动点击「立即发送」。最小化到托盘会继续运行。</p>
+      <div class="choice-list">
+        <button class="choice ghost" data-close-action="cancel">取消</button>
+        <button class="choice danger" data-close-action="quit">退出程序</button>
+        <button class="choice primary" data-close-action="minimize">最小化程序</button>
+      </div>
+      <label class="checkline"><input type="checkbox" id="closeRemember"><span>不再提醒，以后默认我的选择</span></label>
+    </div>
+  </div>
+
+  <div class="modal-backdrop" id="noticeModal" hidden>
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="noticeTitle">
+      <h3 id="noticeTitle">提示</h3>
+      <p id="noticeText"></p>
+      <div class="choice-list"><button class="choice primary" id="noticeOk">知道了</button></div>
+    </div>
+  </div>
+
+  <div class="toast" id="toast" role="status"></div>
+  <script src="vendor/gsap.min.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

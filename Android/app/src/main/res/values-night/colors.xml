@@ -1,0 +1,17 @@
+<resources>
+    <!-- 抖音续火助手 · 暗色（跟随系统自动切换）—— 深空科技色板 -->
+    <color name="dfh_bg">#0D0D1A</color>
+    <color name="dfh_surface">#161627</color>
+    <color name="dfh_surface_2">#1E1E33</color>
+    <color name="dfh_primary">#6C63FF</color>
+    <color name="dfh_primary_dark">#7A70FF</color>
+    <color name="dfh_secondary">#3ECFCF</color>
+    <color name="dfh_accent">#FF6584</color>
+    <color name="dfh_text">#F5F5FF</color>
+    <color name="dfh_text_dim">#8E8E93</color>
+    <color name="dfh_success">#30D158</color>
+    <color name="dfh_warn">#FF9F0A</color>
+    <color name="dfh_error">#FF453A</color>
+    <color name="dfh_outline">#2A2A44</color>
+    <color name="dfh_on_primary">#FFFFFF</color>
+</resources>

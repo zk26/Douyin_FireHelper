@@ -1,0 +1,146 @@
+package top.ikee002.douyinfirehelper
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.os.IBinder
+import androidx.core.app.NotificationCompat
+import org.json.JSONObject
+
+/**
+ * 前台服务：承载后台运行，常驻通知展示进度（Android 端对「灵动岛」的近似实现）。
+ * 引擎 WebView 归本服务所有，Activity 退到后台也不中断。
+ */
+class EngineService : Service() {
+    companion object {
+        private const val CHANNEL_ID = "dfh_engine"
+        private const val NOTIF_ID = 1
+
+        fun start(ctx: Context) {
+            ctx.startForegroundService(Intent(ctx, EngineService::class.java))
+        }
+
+        fun stop(ctx: Context) {
+            ctx.stopService(Intent(ctx, EngineService::class.java))
+        }
+    }
+
+    private var statusText = "正在加载抖音…"
+    private var progress = 0
+    private var progressMax = 0
+    private var progressIndeterminate = true
+
+    private val eventListener: (String, String?) -> Unit = { ev, json -> onEvent(ev, json) }
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onCreate() {
+        super.onCreate()
+        createChannel()
+        Engine.addListener(eventListener)
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        startForeground(NOTIF_ID, buildNotification())
+        Engine.load(this)
+        return START_STICKY
+    }
+
+    private fun onEvent(ev: String, json: String?) {
+        val data = parseJson(json)
+        when (ev) {
+            "log" -> {
+                val msg = data?.optString("msg") ?: return
+                statusText = msg
+            }
+            "state" -> {
+                val to = data?.optString("to") ?: return
+                statusText = stateLabel(to)
+            }
+            "sent" -> {
+                val u = data?.optString("username") ?: "?"
+                progress += 1
+                statusText = "已发送给 $u"
+            }
+            "done" -> {
+                val st = data?.optString("status") ?: "success"
+                statusText = when (st) {
+                    "all_failed" -> "本轮全部失败"
+                    "partial" -> "本轮部分完成"
+                    else -> "本轮完成"
+                }
+                progress = 0
+                progressMax = 0
+                progressIndeterminate = false
+            }
+            "ready" -> {
+                progress = data?.optInt("sentCount") ?: 0
+                progressMax = data?.optInt("totalUsers") ?: 0
+                progressIndeterminate = progressMax <= 0
+                statusText = "引擎就绪"
+            }
+            "error" -> {
+                statusText = data?.optString("msg") ?: "出错"
+            }
+        }
+        notifyUpdate()
+    }
+
+    private fun stateLabel(s: String): String = when (s) {
+        "Idle" -> "等待中"
+        "Searching" -> "搜索用户中"
+        "Sending" -> "发送中"
+        "Retrying" -> "重试中"
+        "Done" -> "已完成"
+        "Paused" -> "已暂停"
+        else -> s
+    }
+
+    private fun parseJson(json: String?): JSONObject? {
+        if (json.isNullOrBlank()) return null
+        return try { JSONObject(json) } catch (_: Throwable) { null }
+    }
+
+    private fun notifyUpdate() {
+        val nm = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
+        nm.notify(NOTIF_ID, buildNotification())
+    }
+
+    private fun buildNotification(): Notification {
+        val pi = PendingIntent.getActivity(
+            this, 0, Intent(this, MainActivity::class.java),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val b = NotificationCompat.Builder(this, CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_stat_fire)
+            .setContentTitle("抖音续火助手")
+            .setContentText(statusText)
+            .setContentIntent(pi)
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setPriority(NotificationCompat.PRIORITY_LOW)
+        if (progressIndeterminate) {
+            b.setProgress(0, 0, true)
+        } else {
+            b.setProgress(progressMax, progress, false)
+        }
+        return b.build()
+    }
+
+    private fun createChannel() {
+        val nm = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
+        val ch = NotificationChannel(CHANNEL_ID, "续火引擎", NotificationManager.IMPORTANCE_LOW)
+        ch.description = "抖音续火助手后台运行状态与进度"
+        nm.createNotificationChannel(ch)
+    }
+
+    override fun onDestroy() {
+        Engine.removeListener(eventListener)
+        Engine.stop()
+        super.onDestroy()
+    }
+}

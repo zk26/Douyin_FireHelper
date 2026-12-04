@@ -1,0 +1,20 @@
+<resources>
+    <color name="black">#FF000000</color>
+    <color name="white">#FFFFFFFF</color>
+
+    <!-- 抖音续火助手 · 亮色（默认）—— 深空科技主色 + 浅色表面 -->
+    <color name="dfh_bg">#F5F6FA</color>
+    <color name="dfh_surface">#FFFFFF</color>
+    <color name="dfh_surface_2">#EEF0F6</color>
+    <color name="dfh_primary">#6C63FF</color>
+    <color name="dfh_primary_dark">#5A52E0</color>
+    <color name="dfh_secondary">#2BB3B3</color>
+    <color name="dfh_accent">#FF6584</color>
+    <color name="dfh_text">#1A1A2E</color>
+    <color name="dfh_text_dim">#8E8E93</color>
+    <color name="dfh_success">#30D158</color>
+    <color name="dfh_warn">#FF9F0A</color>
+    <color name="dfh_error">#FF453A</color>
+    <color name="dfh_outline">#E5E5EA</color>
+    <color name="dfh_on_primary">#FFFFFF</color>
+</resources>

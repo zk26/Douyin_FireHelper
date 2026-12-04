@@ -1,0 +1,13 @@
+<resources xmlns:tools="http://schemas.android.com/tools">
+    <!-- 亮/暗自动跟随系统（DayNight），亮色为默认 -->
+    <style name="Base.Theme.DouyinFireHelper" parent="Theme.Material3.DayNight.NoActionBar">
+        <item name="colorPrimary">@color/dfh_primary</item>
+        <item name="colorSecondary">@color/dfh_secondary</item>
+        <item name="colorOnPrimary">@color/dfh_on_primary</item>
+        <item name="android:windowBackground">@color/dfh_bg</item>
+        <item name="android:statusBarColor">@color/dfh_bg</item>
+        <item name="android:navigationBarColor">@color/dfh_bg</item>
+    </style>
+
+    <style name="Theme.DouyinFireHelper" parent="Base.Theme.DouyinFireHelper" />
+</resources>

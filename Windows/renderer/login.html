@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>登录抖音</title>
+  <style>
+    :root {
+      --bg: #fff8f3;
+      --surface: #ffffff;
+      --primary: #ea580c;
+      --text-1: #2b1a14;
+      --text-2: #6b4f43;
+      --text-3: #9a7d70;
+      --border: #f2ded2;
+      --radius: 16px;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #15120f;
+        --surface: #1e1a17;
+        --text-1: #f8f5f2;
+        --text-2: #d6c9c0;
+        --text-3: #a08a7d;
+        --border: #3a302a;
+      }
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      height: 100%;
+      background: var(--bg);
+      color: var(--text-1);
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+      font-size: 13px;
+      line-height: 1.5;
+    }
+    .wrap {
+      height: 100%;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding: 18px 20px 14px;
+      gap: 10px;
+    }
+    .head { display: flex; align-items: center; gap: 10px; }
+    .head img { width: 40px; height: 40px; border-radius: 10px; object-fit: cover; border: 1px solid var(--border); }
+    .head h1 { font-size: 16px; font-weight: 700; }
+    .desc { color: var(--text-2); font-size: 12px; text-align: center; }
+    .browser {
+      width: 100%;
+      flex: 1;
+      min-height: 0;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      overflow: hidden;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.08);
+    }
+    webview { width: 100%; height: 100%; display: block; }
+    .tip { color: var(--text-3); font-size: 11px; text-align: center; }
+    .dot { display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--primary); margin-right: 5px; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="head">
+      <img src="assets/logo.png" alt="">
+      <h1>登录抖音</h1>
+    </div>
+    <div class="desc">请在下方窗口扫码或输入手机号登录<br>登录成功后会自动获取 Cookie 并关闭窗口</div>
+    <div class="browser">
+      <webview src="https://www.douyin.com" partition="persist:engine"></webview>
+    </div>
+    <div class="tip"><span class="dot"></span>登录凭证仅保存在本地，不会上传</div>
+  </div>
+</body>
+</html>

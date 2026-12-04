@@ -12,6 +12,20 @@ desktop.ini
 # Logs
 *.log
 
+# Node / Electron build
+Windows/node_modules/
+Windows/dist/
+Windows/dist-*/
+Windows/*.log
+
+# Android build
+Android/.gradle/
+Android/build/
+Android/app/build/
+Android/local.properties
+*.apk
+*.aab
+
 # Temp
 *.tmp
 *.bak

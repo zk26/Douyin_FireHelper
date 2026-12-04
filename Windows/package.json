@@ -1,0 +1,47 @@
+{
+  "name": "douyin-fire-helper",
+  "version": "5.2.20",
+  "description": "抖音续火助手 Windows 版（无头浏览器自动化续火）",
+  "main": "main.js",
+  "author": "zk26",
+  "license": "MIT",
+  "scripts": {
+    "start": "electron .",
+    "dist": "electron-builder",
+    "dist:win": "electron-builder --win"
+  },
+  "dependencies": {
+    "gsap": "^3.12.5"
+  },
+  "devDependencies": {
+    "electron": "^33.2.0",
+    "electron-builder": "^25.1.8"
+  },
+  "build": {
+    "appId": "top.ikee002.douyinfirehelper",
+    "productName": "抖音续火助手",
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "main.js",
+      "secure-store.js",
+      "preload-engine.js",
+      "preload-ui.js",
+      "renderer/**/*",
+      "package.json"
+    ],
+    "extraResources": [
+      { "from": "../core", "to": "core" },
+      { "from": "../猴管", "to": "猴管" }
+    ],
+    "win": {
+      "icon": "build/icon.ico",
+      "target": [
+        { "target": "portable", "arch": ["x64"] }
+      ],
+      "artifactName": "${productName}-${version}-便携版-${arch}.${ext}",
+      "signAndEditExecutable": false
+    }
+  }
+}

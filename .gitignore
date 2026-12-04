@@ -18,6 +18,9 @@ Windows/dist/
 Windows/dist-*/
 Windows/*.log
 
+# Release artifacts
+release/
+
 # Android build
 Android/.gradle/
 Android/build/

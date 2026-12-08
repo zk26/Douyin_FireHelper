@@ -65,6 +65,9 @@ let uiWin = null;
 let engineWin = null;
 let loginWin = null;
 let loginView = null;
+let loginRect = null;
+let loginViewExpanded = false;
+let loginLoadWatchdog = null;
 let tray = null;
 let injectionScript = null;
 let secureStore = null;
@@ -246,7 +249,10 @@ function startLogin() {
     },
   });
   loginWin.setBrowserView(loginView);
+  // 加载完成前保持 0×0 隐藏，让渲染层卡片中央的加载动画露出来；dom-ready 后再展开
   loginView.setBounds({ x: 0, y: 0, width: 0, height: 0 });
+  loginRect = null;
+  loginViewExpanded = false;
   loginView.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   loginView.webContents.loadURL(LOGIN_PAGE_URL);
 
@@ -264,7 +270,18 @@ function startLogin() {
       if (sw > b.width) loginView.webContents.setZoomFactor(Math.max(b.width / sw, 0.7));
       else loginView.webContents.setZoomFactor(1);
     } catch (e) { /* ignore */ }
+    if (!loginViewExpanded && loginRect) {
+      loginView.setBounds(loginRect);
+      loginViewExpanded = true;
+      if (loginLoadWatchdog) { clearTimeout(loginLoadWatchdog); loginLoadWatchdog = null; }
+    }
+    sendLoginStatus('ready');
   });
+  // 看门狗：加载被卡住（如跳转被拦、网络异常）时转成可重试的错误态，不让动画无限转
+  if (loginLoadWatchdog) clearTimeout(loginLoadWatchdog);
+  loginLoadWatchdog = setTimeout(() => {
+    if (!loginViewExpanded) sendLoginStatus('error');
+  }, 20000);
 
   loginWin.on('closed', () => {
     if (loginView) {
@@ -493,15 +510,29 @@ ipcMain.handle('clear-cookie', async () => {
   if (secureStore) secureStore.del('cookie');
   return true;
 });
-// 渲染层上报登录卡片区域 → BrowserView 按此定位
+// 渲染层上报登录卡片区域 → BrowserView 按此定位（展开前只记录，展开后即时生效）
 ipcMain.on('login-rect', (_e, r) => {
-  if (!loginView || !loginWin || loginWin.isDestroyed()) return;
-  loginView.setBounds({
+  loginRect = {
     x: Math.round(r.x),
     y: Math.round(r.y),
     width: Math.max(1, Math.round(r.width)),
     height: Math.max(1, Math.round(r.height)),
-  });
+  };
+  if (loginView && loginWin && !loginWin.isDestroyed() && loginViewExpanded) {
+    loginView.setBounds(loginRect);
+  }
+});
+// 渲染层点「重新加载」：收起视图露出加载动画，重新拉登录页
+ipcMain.handle('login-retry', () => {
+  if (!loginView || loginView.webContents.isDestroyed()) return;
+  loginView.setBounds({ x: 0, y: 0, width: 0, height: 0 });
+  loginViewExpanded = false;
+  sendLoginStatus('loading');
+  if (loginLoadWatchdog) clearTimeout(loginLoadWatchdog);
+  loginLoadWatchdog = setTimeout(() => {
+    if (!loginViewExpanded) sendLoginStatus('error');
+  }, 20000);
+  loginView.webContents.loadURL(LOGIN_PAGE_URL);
 });
 ipcMain.handle('start-login', () => startLogin());
 ipcMain.handle('finish-login', () => getCookieString());
@@ -611,7 +642,8 @@ if (!gotLock) {
       try {
         const u = new URL(url);
         if (['file:', 'about:', 'data:', 'blob:'].includes(u.protocol)) return true;
-        return u.protocol === 'https:' && (u.hostname === 'www.douyin.com' || u.hostname === 'douyin.com');
+        // 登录页会在 sso/passport 等 douyin 子域间跳转，必须放行整个 douyin.com 后缀
+        return u.protocol === 'https:' && (u.hostname === 'douyin.com' || u.hostname.endsWith('.douyin.com'));
       } catch (_) { return false; }
     };
     contents.on('will-navigate', (event, url) => { if (!allowed(url)) event.preventDefault(); });

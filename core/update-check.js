@@ -32,10 +32,6 @@
       url: 'https://testingcf.jsdelivr.net/gh/zk26/Douyin_FireHelper@main/update/latest.json'
     },
     {
-      name: 'jsdelivr-bcdn',
-      url: 'https://jsdelivr.b-cdn.net/gh/zk26/Douyin_FireHelper@main/update/latest.json'
-    },
-    {
       name: 'jsdmirror',
       url: 'https://cdn.jsdmirror.com/gh/zk26/Douyin_FireHelper@main/update/latest.json'
     }

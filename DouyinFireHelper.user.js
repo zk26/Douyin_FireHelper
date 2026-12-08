@@ -21,7 +21,6 @@
 // @grant        GM_openInTab
 // @connect      gcore.jsdelivr.net
 // @connect      testingcf.jsdelivr.net
-// @connect      jsdelivr.b-cdn.net
 // @connect      cdn.jsdmirror.com
 // @connect      localhost
 // @license      MIT
@@ -1767,10 +1766,6 @@
     {
       name: 'jsdelivr-testingcf',
       url: 'https://testingcf.jsdelivr.net/gh/zk26/Douyin_FireHelper@main/update/latest.json'
-    },
-    {
-      name: 'jsdelivr-bcdn',
-      url: 'https://jsdelivr.b-cdn.net/gh/zk26/Douyin_FireHelper@main/update/latest.json'
     },
     {
       name: 'jsdmirror',

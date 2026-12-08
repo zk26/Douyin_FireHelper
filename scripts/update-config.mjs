@@ -22,7 +22,6 @@ export const VERSION_PATH = 'VERSION';
 export const FEED_NODES = [
   { name: 'jsdelivr-gcore', host: 'gcore.jsdelivr.net' },
   { name: 'jsdelivr-testingcf', host: 'testingcf.jsdelivr.net' },
-  { name: 'jsdelivr-bcdn', host: 'jsdelivr.b-cdn.net' },
   { name: 'jsdmirror', host: 'cdn.jsdmirror.com' },
 ];
 

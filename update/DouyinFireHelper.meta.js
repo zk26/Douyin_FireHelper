@@ -21,7 +21,6 @@
 // @grant        GM_openInTab
 // @connect      gcore.jsdelivr.net
 // @connect      testingcf.jsdelivr.net
-// @connect      jsdelivr.b-cdn.net
 // @connect      cdn.jsdmirror.com
 // @connect      localhost
 // @license      MIT

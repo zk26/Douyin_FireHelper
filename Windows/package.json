@@ -29,6 +29,7 @@
       "secure-store.js",
       "preload-engine.js",
       "preload-ui.js",
+      "login-preload.js",
       "renderer/**/*",
       "package.json"
     ],

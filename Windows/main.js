@@ -37,6 +37,9 @@ const ENGINE_PARTITION = 'persist:engine';
 const DOUYIN_URL = 'https://www.douyin.com';
 const CHAT_URL = 'https://www.douyin.com/chat?isPopup=1';
 const LOGIN_PAGE = path.join(__dirname, 'renderer', 'login.html');
+// 抖音专用登录页（扫码 + 手机号），douyin.com 首页的登录浮层在小窗口里会被裁切
+const LOGIN_PAGE_URL =
+  'https://www.douyin.com/login_page?service=https%3A%2F%2Fwww.douyin.com&next_url=https%3A%2F%2Fwww.douyin.com%2F&type=2';
 
 // 抖音网页版需要桌面 UA；覆盖 Electron 默认 UA 以免被识别拦截
 const CHROME_UA =
@@ -61,6 +64,7 @@ const TRAY_ICON = APP_ICON
 let uiWin = null;
 let engineWin = null;
 let loginWin = null;
+let loginView = null;
 let tray = null;
 let injectionScript = null;
 let secureStore = null;
@@ -210,25 +214,65 @@ function stopEngine() {
 // ------------------------------------------------------------------
 // 登录窗口（获取 cookie）
 // ------------------------------------------------------------------
+function sendLoginStatus(status) {
+  if (loginWin && !loginWin.isDestroyed()) loginWin.webContents.send('login-status', status);
+}
+
 function startLogin() {
   if (loginWin && !loginWin.isDestroyed()) { loginWin.focus(); return; }
   loginWin = new BrowserWindow({
-    width: 520,
-    height: 680,
+    width: 660,
+    height: 780,
     title: '登录抖音',
     icon: APP_ICON || undefined,
     autoHideMenuBar: true,
     resizable: false,
     webPreferences: {
-      partition: ENGINE_PARTITION,
+      preload: path.join(__dirname, 'login-preload.js'),
       contextIsolation: true,
       nodeIntegration: false,
-      webviewTag: true,
     },
   });
   engineSession().setUserAgent(CHROME_UA);
   loginWin.loadFile(LOGIN_PAGE);
-  loginWin.on('closed', () => { loginWin = null; });
+
+  // 登录页内嵌 BrowserView：guest 尺寸由主进程 setBounds 精确控制，
+  // 避免 <webview> 在 flex 布局下 guest 视口卡在初始尺寸的问题
+  loginView = new BrowserView({
+    webPreferences: {
+      partition: ENGINE_PARTITION,
+      contextIsolation: true,
+      nodeIntegration: false,
+    },
+  });
+  loginWin.setBrowserView(loginView);
+  loginView.setBounds({ x: 0, y: 0, width: 0, height: 0 });
+  loginView.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  loginView.webContents.loadURL(LOGIN_PAGE_URL);
+
+  loginView.webContents.on('did-start-loading', () => sendLoginStatus('loading'));
+  loginView.webContents.on('did-fail-load', (_e, code) => {
+    if (code !== -3) sendLoginStatus('error');
+  });
+  loginView.webContents.on('did-navigate', (_e, url) => {
+    sendLoginStatus(/login_page|passport/.test(url || '') ? 'input' : 'ok');
+  });
+  loginView.webContents.on('dom-ready', async () => {
+    try {
+      const sw = await loginView.webContents.executeJavaScript('document.documentElement.scrollWidth');
+      const b = loginView.getBounds();
+      if (sw > b.width) loginView.webContents.setZoomFactor(Math.max(b.width / sw, 0.7));
+      else loginView.webContents.setZoomFactor(1);
+    } catch (e) { /* ignore */ }
+  });
+
+  loginWin.on('closed', () => {
+    if (loginView) {
+      if (!loginView.webContents.isDestroyed()) loginView.webContents.close();
+      loginView = null;
+    }
+    loginWin = null;
+  });
 
   // 登录成功后自动关闭窗口，并启动引擎以便立即获取好友列表
   const timer = setInterval(async () => {
@@ -449,6 +493,16 @@ ipcMain.handle('clear-cookie', async () => {
   if (secureStore) secureStore.del('cookie');
   return true;
 });
+// 渲染层上报登录卡片区域 → BrowserView 按此定位
+ipcMain.on('login-rect', (_e, r) => {
+  if (!loginView || !loginWin || loginWin.isDestroyed()) return;
+  loginView.setBounds({
+    x: Math.round(r.x),
+    y: Math.round(r.y),
+    width: Math.max(1, Math.round(r.width)),
+    height: Math.max(1, Math.round(r.height)),
+  });
+});
 ipcMain.handle('start-login', () => startLogin());
 ipcMain.handle('finish-login', () => getCookieString());
 ipcMain.handle('start-engine', () => startEngine());
@@ -568,8 +622,12 @@ if (!gotLock) {
     });
     contents.setWindowOpenHandler(() => ({ action: 'deny' }));
     contents.session.setPermissionRequestHandler((_wc, permission, callback) => {
-      callback(permission !== 'external_protocol');
+      // 外链协议（bytedance:// 等）走 'external' / 'openExternal' 权限，必须拒绝，
+      // 否则 Windows 会弹「获取打开此 bytedance 链接的应用」系统对话框
+      callback(!['external', 'external_protocol', 'openExternal'].includes(permission));
     });
+    contents.session.setPermissionCheckHandler((_wc, permission) =>
+      !['external', 'external_protocol', 'openExternal'].includes(permission));
     if (!contents.session.__dfhProtocolGuard) {
       contents.session.__dfhProtocolGuard = true;
       try {

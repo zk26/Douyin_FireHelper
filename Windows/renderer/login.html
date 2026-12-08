@@ -2,13 +2,14 @@
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>登录抖音</title>
   <style>
     :root {
       --bg: #fff8f3;
       --surface: #ffffff;
       --primary: #ea580c;
+      --success: #0f9d58;
+      --error: #dc2626;
       --text-1: #2b1a14;
       --text-2: #6b4f43;
       --text-3: #9a7d70;
@@ -39,13 +40,14 @@
       display: flex;
       flex-direction: column;
       align-items: center;
-      padding: 18px 20px 14px;
-      gap: 10px;
+      padding: 16px 20px 12px;
+      gap: 8px;
     }
     .head { display: flex; align-items: center; gap: 10px; }
-    .head img { width: 40px; height: 40px; border-radius: 10px; object-fit: cover; border: 1px solid var(--border); }
+    .head img { width: 36px; height: 36px; border-radius: 9px; object-fit: cover; border: 1px solid var(--border); }
     .head h1 { font-size: 16px; font-weight: 700; }
     .desc { color: var(--text-2); font-size: 12px; text-align: center; }
+    /* 空占位卡片：抖音登录页 BrowserView 会盖在这个区域上（main.js 依据此区域定位） */
     .browser {
       width: 100%;
       flex: 1;
@@ -56,9 +58,12 @@
       overflow: hidden;
       box-shadow: 0 8px 24px rgba(0, 0, 0, 0.08);
     }
-    webview { width: 100%; height: 100%; display: block; }
-    .tip { color: var(--text-3); font-size: 11px; text-align: center; }
+    .tip { color: var(--text-3); font-size: 11px; text-align: center; transition: color 0.2s; }
+    .tip.ok { color: var(--success); }
+    .tip.error { color: var(--error); }
     .dot { display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--primary); margin-right: 5px; }
+    .tip.ok .dot { background: var(--success); }
+    .tip.error .dot { background: var(--error); }
   </style>
 </head>
 <body>
@@ -67,11 +72,35 @@
       <img src="assets/logo.png" alt="">
       <h1>登录抖音</h1>
     </div>
-    <div class="desc">请在下方窗口扫码或输入手机号登录<br>登录成功后会自动获取 Cookie 并关闭窗口</div>
-    <div class="browser">
-      <webview src="https://www.douyin.com" partition="persist:engine"></webview>
-    </div>
-    <div class="tip"><span class="dot"></span>登录凭证仅保存在本地，不会上传</div>
+    <div class="desc">扫码或输入手机号登录，成功后会自动获取 Cookie 并关闭窗口</div>
+    <div class="browser" id="pageBox"></div>
+    <div class="tip" id="tip"><span class="dot"></span><span id="tipText">正在打开抖音登录页…</span></div>
   </div>
+  <script>
+    const TIP = {
+      loading: '正在打开抖音登录页…',
+      input: '登录凭证仅保存在本地，不会上传',
+      ok: '登录成功，正在自动关闭窗口…',
+      error: '加载失败，请检查网络后重试登录窗口',
+    };
+    const tip = document.getElementById('tip');
+    const tipText = document.getElementById('tipText');
+
+    function setStatus(s) {
+      tip.classList.toggle('ok', s === 'ok');
+      tip.classList.toggle('error', s === 'error');
+      tipText.textContent = TIP[s] || TIP.input;
+    }
+
+    const box = document.getElementById('pageBox');
+    function reportRect() {
+      const r = box.getBoundingClientRect();
+      window.loginApi.reportRect({ x: r.x, y: r.y, width: r.width, height: r.height });
+    }
+    window.addEventListener('resize', reportRect);
+    window.loginApi.onStatus(setStatus);
+    setStatus('loading');
+    reportRect();
+  </script>
 </body>
 </html>

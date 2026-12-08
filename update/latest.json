@@ -1,0 +1,16 @@
+{
+  "version": "5.2.21",
+  "changelog": "- 新增版本自检：四个 jsDelivr 镜像节点并行竞速，单源 2.5 秒超时\n- 四个源全部连不上时静默降级（沿用上次成功的缓存），不影响脚本原有功能\n- 面板新增「发现新版本」横幅：去更新 / 稍后；设置页新增「检查更新」按钮\n- Windows 便携版新增启动更新弹窗（现在更新 / 休息时更新 / 取消），左下角版本号可点击检查\n- 版本号统一由根目录 `VERSION` 注入三端，新增 `update/latest.json` 与 `meta.js` 发布产物\n- 修复：README 的 Raw 安装链接指向不存在的脚本路径",
+  "userscript": {
+    "meta": "https://gcore.jsdelivr.net/gh/zk26/Douyin_FireHelper@main/update/DouyinFireHelper.meta.js",
+    "install": "https://gcore.jsdelivr.net/gh/zk26/Douyin_FireHelper@main/DouyinFireHelper.user.js"
+  },
+  "android": {
+    "url": "https://github.com/zk26/Douyin_FireHelper/releases",
+    "sha256": ""
+  },
+  "windows": {
+    "url": "https://github.com/zk26/Douyin_FireHelper/releases",
+    "sha256": ""
+  }
+}

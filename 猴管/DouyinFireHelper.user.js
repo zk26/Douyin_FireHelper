@@ -1,7 +1,9 @@
 // ==UserScript==
 // @name         续火花助手
 // @namespace    http://tampermonkey.net/
-// @version      5.2.20
+// @version      5.2.21
+// @updateURL    https://gcore.jsdelivr.net/gh/zk26/Douyin_FireHelper@main/update/DouyinFireHelper.meta.js
+// @downloadURL  https://gcore.jsdelivr.net/gh/zk26/Douyin_FireHelper@main/DouyinFireHelper.user.js
 // @description  每天自动发送续火消息，支持多用户、火花天数识别、自动重试、后端回调、历史日志。
 // @author       zk26
 // @match        https://www.douyin.com/chat*
@@ -16,6 +18,11 @@
 // @grant        GM_listValues
 // @grant        GM_deleteValue
 // @grant        GM_xmlhttpRequest
+// @grant        GM_openInTab
+// @connect      gcore.jsdelivr.net
+// @connect      testingcf.jsdelivr.net
+// @connect      jsdelivr.b-cdn.net
+// @connect      cdn.jsdmirror.com
 // @connect      localhost
 // @license      MIT
 // ==/UserScript==
@@ -1157,6 +1164,7 @@
   <div class="dfh-st">V4 · DouyinFireHelper</div>
 </div>
 <div class="dfh-sep"></div>
+<div id="dfh-update-slot"></div>
 <div class="dfh-grid dfh-g2" style="padding-top:12px">
   <div class="dfh-card"><div class="dfh-lbl">今日状态</div><div id="dfh-st" class="dfh-val" style="color:#30d158">未发送</div></div>
   <div class="dfh-card"><div class="dfh-lbl">用户状态</div><div id="dfh-ust" class="dfh-val" style="color:#8e8e93">未启用</div></div>
@@ -1268,7 +1276,7 @@
 <div class="dfh-tab" data-tab="basic"><div class="dfh-sec"><h4>🕒 发送时间</h4><label class="dfh-chk"><input type="checkbox" id="dfh-x-tr" ${c.sendTimeRandom?'checked':''}> 随机时间</label><div id="dfh-x-ft" style="${c.sendTimeRandom?'display:none':''}"><label class="dfh-lab">时间 (HH:mm:ss)</label><input class="dfh-inp" id="dfh-x-t" value="${c.sendTime}"></div><div id="dfh-x-rt" style="${c.sendTimeRandom?'':'display:none'}"><div style="display:grid;grid-template-columns:1fr 1fr;gap:10px"><div><label class="dfh-lab">开始</label><input class="dfh-inp" id="dfh-x-ts" value="${c.sendTimeRangeStart}"></div><div><label class="dfh-lab">结束</label><input class="dfh-inp" id="dfh-x-te" value="${c.sendTimeRangeEnd}"></div></div></div></div><div class="dfh-sec"><h4>⏱ 启动</h4><label class="dfh-lab">加载等待秒数</label><input class="dfh-inp" type="number" id="dfh-x-dl" min="0" max="300" value="${c.initialDelay}"></div><div class="dfh-sec"><h4>🔄 重试</h4><label class="dfh-lab">每用户最大重试</label><input class="dfh-inp" type="number" id="dfh-x-rc" min="1" max="20" value="${c.maxRetryCount}"></div><div class="dfh-sec"><h4>🔗 后端回调</h4><label class="dfh-chk"><input type="checkbox" id="dfh-x-cb" ${c.enableCallback?'checked':''}> 启用</label><label class="dfh-lab">端口</label><input class="dfh-inp" type="number" id="dfh-x-cp" value="${c.callbackPort}"></div></div>
 <div class="dfh-tab" data-tab="msg" style="display:none"><div class="dfh-sec"><h4>📝 自定义消息</h4><textarea class="dfh-inp dfh-ta" id="dfh-x-msg" rows="4" placeholder="输入自定义消息内容">${c.customMessage || Config.MSG.custom}</textarea><div style="color:var(--dfh-t3);font-size:11px;margin-top:8px;line-height:1.6"><b>可用占位符：</b><br><code style="background:var(--dfh-sf2);padding:2px 6px;border-radius:4px">[天数]</code> — 火花持续天数（按用户自动匹配）</div></div><div class="dfh-sec"><h4>🔥 重燃好友消息</h4><textarea class="dfh-inp dfh-ta" id="dfh-x-rmsg" rows="3" placeholder="重燃状态下的自定义消息">${c.reigniteMessage || Config.MSG.reignite}</textarea><div style="color:var(--dfh-t3);font-size:11px;margin-top:8px;line-height:1.6"><b>可用占位符：</b><br><code style="background:var(--dfh-sf2);padding:2px 6px;border-radius:4px">[重燃进度]</code> — 重燃进度（如 1/3）<br><code style="background:var(--dfh-sf2);padding:2px 6px;border-radius:4px">[重燃当前]</code> — 当前次数<br><code style="background:var(--dfh-sf2);padding:2px 6px;border-radius:4px">[重燃总数]</code> — 总次数<br><code style="background:var(--dfh-sf2);padding:2px 6px;border-radius:4px">[天数]</code> — 火花天数</div></div><div class="dfh-sec"><h4>⚠️ 火花即将消失消息</h4><textarea class="dfh-inp dfh-ta" id="dfh-x-emsg" rows="3" placeholder="火花即将消失时的自定义消息">${c.expiringMessage || Config.MSG.expiring}</textarea><div style="color:var(--dfh-t3);font-size:11px;margin-top:8px;line-height:1.6"><b>可用占位符：</b><br><code style="background:var(--dfh-sf2);padding:2px 6px;border-radius:4px">[剩余天数]</code> — 火花剩余天数<br><code style="background:var(--dfh-sf2);padding:2px 6px;border-radius:4px">[天数]</code> — 火花天数</div></div></div>
 <div class="dfh-tab" data-tab="usr" style="display:none"><div class="dfh-sec"><h4>👥 目标用户</h4><label class="dfh-lab">用户名 (一行一个)</label><textarea class="dfh-inp dfh-ta" id="dfh-x-usr" rows="6" placeholder="每行一个用户名">${c.targetUsernames}</textarea><div style="margin-top:12px"><label class="dfh-lab">发送模式</label><div style="display:flex;gap:16px"><label class="dfh-chk"><input type="radio" name="dfh-mm" value="sequential" ${c.multiUserMode==='sequential'?'checked':''}> 顺序</label><label class="dfh-chk"><input type="radio" name="dfh-mm" value="random" ${c.multiUserMode==='random'?'checked':''}> 随机</label></div></div></div></div>
-<div class="dfh-tab" data-tab="adv" style="display:none"><div class="dfh-sec"><h4>⚡ 性能</h4><div style="display:grid;grid-template-columns:1fr 1fr;gap:10px"><div><label class="dfh-lab">搜索超时(ms)</label><input class="dfh-inp" type="number" id="dfh-x-sto" value="${c.userSearchTimeout}"></div><div><label class="dfh-lab">最大日志数</label><input class="dfh-inp" type="number" id="dfh-x-ml" value="${c.maxHistoryLogs}"></div></div></div><div class="dfh-sec"><h4>⚠️ 危险操作</h4><button id="dfh-rstall" class="dfh-btn dfh-btn-r" style="width:100%;padding:10px">🔧 重置所有配置</button><div style="color:var(--dfh-t3);font-size:11px;margin-top:8px">重置后将清除所有设置并刷新页面</div></div></div>
+<div class="dfh-tab" data-tab="adv" style="display:none"><div class="dfh-sec"><h4>⚡ 性能</h4><div style="display:grid;grid-template-columns:1fr 1fr;gap:10px"><div><label class="dfh-lab">搜索超时(ms)</label><input class="dfh-inp" type="number" id="dfh-x-sto" value="${c.userSearchTimeout}"></div><div><label class="dfh-lab">最大日志数</label><input class="dfh-inp" type="number" id="dfh-x-ml" value="${c.maxHistoryLogs}"></div></div></div><div class="dfh-sec"><h4>🔄 更新</h4><div style="display:flex;gap:8px;align-items:center"><button class="dfh-btn dfh-btn-s" id="dfh-upd-chk" style="flex:1">检查更新</button></div><div id="dfh-upd-msg" style="color:var(--dfh-t3);font-size:11px;margin-top:8px;line-height:1.5">仅读取公开的版本清单文件，不上传任何本地数据、不携带 Cookie</div></div><div class="dfh-sec"><h4>⚠️ 危险操作</h4><button id="dfh-rstall" class="dfh-btn dfh-btn-r" style="width:100%;padding:10px">🔧 重置所有配置</button><div style="color:var(--dfh-t3);font-size:11px;margin-top:8px">重置后将清除所有设置并刷新页面</div></div></div>
 </div></div>
 <div class="dfh-ov-foot"><button id="dfh-save" class="dfh-btn dfh-btn-b" style="width:100%;padding:10px;font-size:13px">💾 保存设置</button></div>`;
       document.body.appendChild(p);
@@ -1288,6 +1296,16 @@
         this.#app.parseUsers(); this.#app.scheduler.refresh(); p.remove(); this.#log.success('设置已保存');
       };
       p.querySelector('#dfh-rstall').onclick = () => { if (confirm('确定重置所有配置？\n\n这将清除所有设置并刷新页面。')) { this.#app.storage.clear(); location.reload(); } };
+      const updBtn = p.querySelector('#dfh-upd-chk');
+      if (updBtn) updBtn.onclick = async () => {
+        const msg = p.querySelector('#dfh-upd-msg');
+        updBtn.disabled = true;
+        if (msg) { msg.style.color = 'var(--dfh-t3)'; msg.textContent = '检查中…'; }
+        const r = await UpdateService.manualCheck();
+        updBtn.disabled = false;
+        if (msg) { msg.style.color = r.color; msg.textContent = r.text; }
+        if (r.ok && r.isNewer) UpdateService.showBanner(r);
+      };
     }
 
     #history() {
@@ -1713,6 +1731,319 @@
   }
 
   // ============================================================
+  // §10  UpdateService — 版本自检（旁路功能：失败静默，绝不弹错误框）
+  //    算法唯一实现在 core/update-check.js，由 scripts/build-version.mjs 内联到下方标记区。
+  // ============================================================
+  /* <<<DFH_UPDATE_CORE>>> */
+// ============================================================
+// 更新检查核心（唯一算法实现）
+// 双模式：Node require 取到 module.exports；浏览器取到全局 DFHUpdateCore。
+// 本文件会被 scripts/build-version.mjs 原样内联进 猴管/DouyinFireHelper.user.js，
+// 因此必须零依赖、零顶层副作用、不能用 import/export。
+//
+// 契约：
+//  - 四个源并行竞速，单源超时 2500ms，先到且合法者胜出，其余 abort；
+//  - 全失败返回 { ok:false }，不抛异常、不弹窗；
+//  - 版本比较是 SemVer 数值比较，忽略 v 前缀。
+// ============================================================
+(function (root, factory) {
+  'use strict';
+  var api = factory();
+  // 双通道：Node 走 require，浏览器/沙箱走全局；两边都挂，避免宿主同时提供 module 时丢引用
+  if (root) root.DFHUpdateCore = api;
+  if (typeof module === 'object' && module && module.exports) module.exports = api;
+})(typeof globalThis !== 'undefined' ? globalThis : this, function () {
+  'use strict';
+
+  /** 单源超时（毫秒），冻结值 */
+  var TIMEOUT_MS = 2500;
+
+  /** 更新源数组：顺序即优先级展示顺序，但请求是并行的 */
+  var FEEDS = [
+    {
+      name: 'jsdelivr-gcore',
+      url: 'https://gcore.jsdelivr.net/gh/zk26/Douyin_FireHelper@main/update/latest.json'
+    },
+    {
+      name: 'jsdelivr-testingcf',
+      url: 'https://testingcf.jsdelivr.net/gh/zk26/Douyin_FireHelper@main/update/latest.json'
+    },
+    {
+      name: 'jsdelivr-bcdn',
+      url: 'https://jsdelivr.b-cdn.net/gh/zk26/Douyin_FireHelper@main/update/latest.json'
+    },
+    {
+      name: 'jsdmirror',
+      url: 'https://cdn.jsdmirror.com/gh/zk26/Douyin_FireHelper@main/update/latest.json'
+    }
+  ];
+
+  /** 解析 SemVer（忽略 v 前缀与 -prerelease / +build 后缀），失败返回 null */
+  function parseSemver(input) {
+    if (typeof input !== 'string') return null;
+    var s = input.trim().replace(/^[vV]/, '');
+    var core = s.split(/[-+]/, 1)[0];
+    var m = /^(\d+)\.(\d+)\.(\d+)$/.exec(core);
+    if (!m) return null;
+    return { major: +m[1], minor: +m[2], patch: +m[3] };
+  }
+
+  /** SemVer 数值比较：a>b 返回 1，a<b 返回 -1，相等返回 0；非法版本返回 null */
+  function compareSemver(a, b) {
+    var x = parseSemver(a), y = parseSemver(b);
+    if (!x || !y) return null;
+    if (x.major !== y.major) return x.major > y.major ? 1 : -1;
+    if (x.minor !== y.minor) return x.minor > y.minor ? 1 : -1;
+    if (x.patch !== y.patch) return x.patch > y.patch ? 1 : -1;
+    return 0;
+  }
+
+  /** 远端清单是否可信：version 合法 + 至少给出一个可用的安装地址 */
+  function isValidLatest(obj) {
+    if (!obj || typeof obj !== 'object') return false;
+    if (!parseSemver(obj.version)) return false;
+    var us = obj.userscript;
+    if (!us || typeof us !== 'object') return false;
+    var install = us.install;
+    if (typeof install !== 'string' || !/^https?:\/\//.test(install)) return false;
+    return true;
+  }
+
+  /**
+   * 四源并行竞速。
+   * @param {object} opts
+   * @param {Array}  opts.feeds      源列表（默认 FEEDS）
+   * @param {Function} opts.request  (url, timeoutMs, cb) => { abort() }；cb 只应被调用一次，
+   *                                 参数为 { ok:boolean, json?:object }
+   * @param {number} [opts.timeoutMs]
+   * @param {number} [opts.now]
+   * @returns {Promise<{ok:boolean, latest?:object, source?:string, url?:string,
+   *                    at?:number, elapsed:number, errors?:Array}>}
+   */
+  function raceLatest(opts) {
+    var options = opts || {};
+    var feeds = options.feeds || FEEDS;
+    var request = options.request;
+    var timeoutMs = options.timeoutMs || TIMEOUT_MS;
+    var clock = options.now || function () { return Date.now(); };
+    var startedAt = clock();
+
+    return new Promise(function (resolve) {
+      var settled = false;
+      var failures = 0;
+      var errors = [];
+      var aborters = [];
+
+      function finish(payload) {
+        if (settled) return;
+        settled = true;
+        // 胜出即终止其余请求，避免幽灵回调
+        for (var i = 0; i < aborters.length; i++) {
+          try { aborters[i](); } catch (_) { /* 忽略 abort 异常 */ }
+        }
+        payload.elapsed = clock() - startedAt;
+        resolve(payload);
+      }
+
+      if (typeof request !== 'function' || !feeds.length) {
+        finish({ ok: false, errors: [], elapsed: 0 });
+        return;
+      }
+
+      // 关键：四个请求在同一个同步块内全部发起，绝不串行等待
+      feeds.forEach(function (feed) {
+        var handled = false;
+        function done(res) {
+          if (handled) return;
+          handled = true;
+          if (settled) return;
+          if (res && res.ok && isValidLatest(res.json)) {
+            finish({
+              ok: true,
+              latest: res.json,
+              source: feed.name,
+              url: feed.url,
+              at: clock()
+            });
+            return;
+          }
+          errors.push({ source: feed.name, reason: res && res.reason ? res.reason : 'invalid' });
+          failures++;
+          if (failures >= feeds.length) finish({ ok: false, errors: errors });
+        }
+        var handle;
+        try {
+          handle = request(feed.url, timeoutMs, done);
+        } catch (err) {
+          done({ ok: false, reason: 'throw' });
+          return;
+        }
+        if (handle && typeof handle.abort === 'function') aborters.push(handle.abort);
+      });
+    });
+  }
+
+  /**
+   * 判断是否该做当天的自动检查（不同步触发定时器，只比日期字符串）。
+   * @param {string} lastDate 上次自动检查的日期，形如 2026-12-07
+   * @param {string} today    今天日期
+   */
+  function shouldCheckToday(lastDate, today) {
+    if (!today) return false;
+    if (!lastDate) return true;
+    return lastDate !== today;
+  }
+
+  /** 远端版本是否比本地新（本地非法时不下结论） */
+  function isNewer(remote, local) {
+    var cmp = compareSemver(remote, local);
+    return cmp === null ? false : cmp > 0;
+  }
+
+  return {
+    TIMEOUT_MS: TIMEOUT_MS,
+    FEEDS: FEEDS,
+    parseSemver: parseSemver,
+    compareSemver: compareSemver,
+    isValidLatest: isValidLatest,
+    raceLatest: raceLatest,
+    shouldCheckToday: shouldCheckToday,
+    isNewer: isNewer
+  };
+});
+/* <<<END_DFH_UPDATE_CORE>>> */
+
+  const UpdateService = (() => {
+    const KEY_AUTO = 'dfhUpdateAutoDate';
+    const KEY_CACHE = 'lastUpdateCheck';
+    const KEY_SKIP = 'dfhUpdateSkipVersion';
+    const C = (typeof DFHUpdateCore !== 'undefined' && DFHUpdateCore) ? DFHUpdateCore : null;
+
+    let busy = false;
+
+    const gv = (k, d) => { try { return GM_getValue(k, d); } catch (_) { return d; } };
+    const sv = (k, v) => { try { GM_setValue(k, v); } catch (_) { /* 无 GM 环境 */ } };
+
+    /** 本地版本只认元数据里的 @version，不再维护第二份常量 */
+    function localVersion() {
+      try {
+        if (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) {
+          return String(GM_info.script.version);
+        }
+      } catch (_) { /* 忽略 */ }
+      return '';
+    }
+
+    /** GM_xmlhttpRequest 适配器：返回 { abort }，竞速胜出后用于取消其余请求 */
+    function gmRequest(url, timeoutMs, cb) {
+      let settled = false;
+      const handle = GM_xmlhttpRequest({
+        method: 'GET',
+        url,
+        timeout: timeoutMs,
+        nocache: true,
+        onload: res => {
+          if (settled) return; settled = true;
+          let json = null, reason = '';
+          if (res.status !== 200) reason = 'status:' + res.status;
+          else {
+            try { json = JSON.parse(res.responseText); }
+            catch (_) { reason = 'parse'; }
+          }
+          cb({ ok: res.status === 200 && !!json, json, reason });
+        },
+        onerror: () => { if (settled) return; settled = true; cb({ ok: false, reason: 'error' }); },
+        ontimeout: () => { if (settled) return; settled = true; cb({ ok: false, reason: 'timeout' }); },
+        onabort: () => { if (settled) return; settled = true; cb({ ok: false, reason: 'abort' }); }
+      });
+      return {
+        abort() {
+          if (settled) return; settled = true;
+          try { if (handle && typeof handle.abort === 'function') handle.abort(); } catch (_) { /* 忽略 */ }
+        }
+      };
+    }
+
+    /** 执行一次竞速检查；全源失败时静默回落到上次成功的缓存 */
+    async function check() {
+      if (!C) return { ok: false, reason: 'no-core' };
+      const local = localVersion();
+      if (!local) return { ok: false, reason: 'no-version' };
+      if (busy) return { ok: false, reason: 'busy' };
+      busy = true;
+      try {
+        const r = await C.raceLatest({ feeds: C.FEEDS, request: gmRequest, timeoutMs: C.TIMEOUT_MS });
+        if (r && r.ok) {
+          sv(KEY_CACHE, { at: r.at, v: r.latest.version, source: r.source });
+          return {
+            ok: true, local, remote: r.latest.version, latest: r.latest,
+            source: r.source, isNewer: C.isNewer(r.latest.version, local), cached: false
+          };
+        }
+        const cached = gv(KEY_CACHE, null);
+        return { ok: false, reason: 'offline', local, cached: cached || null };
+      } catch (_) {
+        return { ok: false, reason: 'exception', local };
+      } finally {
+        busy = false;
+      }
+    }
+
+    /** 手动检查：三种文案，由设置面板展示 */
+    async function manualCheck() {
+      if (!localVersion()) return { ok: false, isNewer: false, text: '暂时无法检查', color: '#8e8e93' };
+      const r = await check();
+      if (!r.ok) return { ok: false, isNewer: false, text: '暂时无法检查', color: '#8e8e93' };
+      if (r.isNewer) return { ...r, text: `发现新版本 v${r.remote}`, color: '#0a84ff' };
+      return { ...r, text: `已是最新（v${r.local}）`, color: '#30d158' };
+    }
+
+    /** 面板内更新横幅：去更新 / 稍后（记住版本号不再提示） */
+    function showBanner(info) {
+      const slot = document.getElementById('dfh-update-slot');
+      if (!slot) return false;
+      slot.innerHTML = '';
+      const el = document.createElement('div');
+      el.id = 'dfh-update-banner';
+      el.style.cssText = 'margin:10px 12px 0;padding:10px 12px;border-radius:10px;background:rgba(10,132,255,0.14);border:0.5px solid rgba(10,132,255,0.35);font-size:12px;line-height:1.5;user-select:none';
+      const brief = String((info.latest && info.latest.changelog) || '')
+        .split('\n').filter(Boolean).slice(0, 2).join(' · ');
+      el.innerHTML = `<div style="font-weight:600;color:var(--dfh-t1);margin-bottom:4px">发现新版本 v${Utils.esc(info.remote)}</div>
+<div style="color:var(--dfh-t2);margin-bottom:8px">${Utils.esc(brief || '点击「去更新」查看详情')}</div>
+<div style="display:flex;gap:8px"><button class="dfh-btn dfh-btn-b" id="dfh-upd-go" style="flex:1;padding:6px">去更新</button><button class="dfh-btn dfh-btn-s" id="dfh-upd-later" style="flex:1;padding:6px">稍后</button></div>`;
+      slot.appendChild(el);
+      el.querySelector('#dfh-upd-go').onclick = () => {
+        const url = info.latest && info.latest.userscript && info.latest.userscript.install;
+        if (!url) return;
+        try {
+          if (typeof GM_openInTab === 'function') { GM_openInTab(url, { active: true, insert: true }); return; }
+        } catch (_) { /* 落到 window.open */ }
+        try { window.open(url, '_blank'); } catch (_) { /* 静默 */ }
+      };
+      el.querySelector('#dfh-upd-later').onclick = () => { sv(KEY_SKIP, String(info.remote)); el.remove(); };
+      return true;
+    }
+
+    /** 每天最多一次：用日期字符串判断，不注册任何定时器 */
+    async function autoCheck() {
+      if (!C) return;
+      const today = Utils.today();
+      if (!C.shouldCheckToday(gv(KEY_AUTO, ''), today)) return;
+      sv(KEY_AUTO, today);
+      const r = await check();
+      if (!r.ok || !r.isNewer) return;
+      if (String(gv(KEY_SKIP, '')) === String(r.remote)) return;
+      if (!showBanner(r)) setTimeout(() => showBanner(r), 1200);
+    }
+
+    function init() {
+      setTimeout(() => { autoCheck().catch(() => { /* 静默 */ }); }, 2000);
+    }
+
+    return { init, check, manualCheck, showBanner, localVersion };
+  })();
+
+  // ============================================================
   // 启动
   // ============================================================
   const app = new App();
@@ -1729,6 +2060,7 @@
         app.ui.create();
       }
     }, 3000);
+    UpdateService.init();
   };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
   else boot();

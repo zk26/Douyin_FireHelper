@@ -45,6 +45,16 @@ const els = {
   setAutoStart: $('setAutoStart'),
   setHeadless: $('setHeadless'),
   setTheme: $('setTheme'),
+  versionFoot: $('versionFoot'),
+  versionFootText: $('versionFootText'),
+  aboutVersion: $('aboutVersion'),
+  updateModal: $('updateModal'),
+  updateTitle: $('updateTitle'),
+  updateSub: $('updateSub'),
+  updateChangelog: $('updateChangelog'),
+  updateNow: $('updateNow'),
+  updateLater: $('updateLater'),
+  updateCancel: $('updateCancel'),
 };
 
 const DEFAULT_MESSAGES = {
@@ -400,6 +410,54 @@ function syncCloseSettings() {
   });
 }
 
+/* ---------------- 更新提示 ---------------- */
+let appVersion = '';
+let pendingUpdateInfo = null;
+
+function setVersion(v) {
+  if (v) appVersion = String(v);
+  if (els.versionFootText) els.versionFootText.textContent = `v${appVersion} · 检查更新`;
+  if (els.aboutVersion) els.aboutVersion.textContent = `版本 ${appVersion} · Windows 便携版`;
+}
+
+function changelogLines(text) {
+  const lines = String(text || '').split('\n').map(s => s.trim()).filter(Boolean);
+  return lines.length ? lines.map(l => l.replace(/^[-*]\s*/, '')) : ['本次更新包含若干改进与修复。'];
+}
+
+function showUpdateModal(info) {
+  if (!info || !info.version) return;
+  pendingUpdateInfo = info;
+  // 优先级最高：先把其它弹窗收起来
+  els.closeModal.hidden = true;
+  els.noticeModal.hidden = true;
+  els.updateTitle.textContent = `发现新版本 v${info.version}`;
+  els.updateSub.textContent = `当前版本 v${info.local || appVersion}，新版本已发布`;
+  els.updateChangelog.replaceChildren(...changelogLines(info.changelog).map(line => {
+    const d = document.createElement('div');
+    d.className = 'update-line';
+    d.textContent = line;
+    return d;
+  }));
+  els.updateModal.hidden = false;
+  gsap.fromTo(els.updateModal, { autoAlpha: 0 }, { autoAlpha: 1, duration: 0.2, ease: 'power2.out' });
+  gsap.fromTo(els.updateModal.querySelector('.modal'), { y: 16, scale: 0.97 }, { y: 0, scale: 1, duration: 0.3, ease: 'back.out(1.4)' });
+  setTimeout(() => els.updateNow.focus(), 60);
+}
+
+function hideUpdateModal() {
+  gsap.to(els.updateModal, { autoAlpha: 0, duration: 0.16, ease: 'power2.in', onComplete: () => { els.updateModal.hidden = true; } });
+}
+
+async function handleVersionClick() {
+  if (pendingUpdateInfo) return showUpdateModal(pendingUpdateInfo);
+  toast('正在检查更新…');
+  const r = await window.api.updateCheck();
+  if (!r || !r.ok) { toast('暂时无法检查更新，请稍后再试', 'error'); return; }
+  if (!r.isNewer) { toast(`已是最新版本 v${r.local || appVersion}`, 'success'); return; }
+  showUpdateModal(r);
+}
+
 /* ---------------- Settings ---------------- */
 function applyTheme(theme) {
   if (theme === 'auto') document.body.removeAttribute('data-theme');
@@ -411,6 +469,12 @@ function onEvent({ type, data }) {
   switch (type) {
     case 'close-request':
       showCloseModal(data);
+      break;
+    case 'update-available':
+      showUpdateModal(data);
+      break;
+    case 'update-applied':
+      toast(data && data.version ? `已打开 v${data.version} 下载页` : '已打开下载页', 'success');
       break;
     case 'ready':
       fillConfigForm(data && data.config);
@@ -622,6 +686,25 @@ function bindButtons() {
     await window.api.secureSet('theme', els.setTheme.value);
     toast('主题已切换');
   });
+  els.versionFoot.addEventListener('click', handleVersionClick);
+  els.versionFoot.addEventListener('keydown', e => {
+    if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); handleVersionClick(); }
+  });
+  els.updateNow.addEventListener('click', async () => {
+    const r = await window.api.updateAction('now');
+    hideUpdateModal();
+    toast(r && r.ok ? '已打开下载页，下载后替换当前 exe 即可' : '打开下载页失败，请手动访问 Release 页面', r && r.ok ? 'success' : 'error');
+  });
+  els.updateLater.addEventListener('click', async () => {
+    await window.api.updateAction('later');
+    hideUpdateModal();
+    toast('已排期：空闲 5 分钟后自动更新，若正在续火则等本次完成');
+  });
+  els.updateCancel.addEventListener('click', async () => {
+    await window.api.updateAction('cancel');
+    hideUpdateModal();
+    toast('已取消，可点击左下角版本号再次打开');
+  });
   $('btnResetData').addEventListener('click', async () => {
     if (!confirm('确定清除本地数据吗？需要重新登录并重新选择好友。')) return;
     await window.api.clearCookie();
@@ -647,6 +730,12 @@ async function init() {
   clearLogView();
   renderUserList();
   window.api.onEvent(onEvent);
+  // 版本号 + 是否有待处理的更新（启动弹窗，优先级最高）
+  const bootState = await window.api.getState();
+  setVersion(bootState && bootState.version);
+  if (bootState && bootState.update && bootState.update.version) {
+    showUpdateModal({ ...bootState.update, local: bootState.version });
+  }
   bindButtons();
   els.dashDate.textContent = new Date().toLocaleDateString('zh-CN', { month: 'long', day: 'numeric', weekday: 'short' });
   updateCountdown();

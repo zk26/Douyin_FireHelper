@@ -41,3 +41,4 @@ Android/local.properties
 # Dev docs
 *.md
 !README.md
+!AI_CONTEXT.md

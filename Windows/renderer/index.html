@@ -42,7 +42,9 @@
         <button class="nav-item" data-target="settings"><svg><use href="#i-settings"/></svg><span>设置</span></button>
         <button class="nav-item" data-target="about"><svg><use href="#i-about"/></svg><span>关于</span></button>
       </nav>
-      <div class="sidebar-foot"><span class="dot"></span>本地运行中</div>
+      <div class="sidebar-foot" id="versionFoot" role="button" tabindex="0" title="点击检查更新">
+        <span class="dot"></span><span id="versionFootText">本地运行中</span>
+      </div>
     </aside>
 
     <main class="main">
@@ -233,7 +235,7 @@
               <img class="about-logo" src="assets/logo.png" alt="">
               <div class="about-hero-text">
                 <h2>抖音续火助手</h2>
-                <p class="version">版本 5.2.20 · Windows 便携版</p>
+                <p class="version" id="aboutVersion">版本 5.2.21 · Windows 便携版</p>
                 <div class="about-features">
                   <span>本地常驻</span><span>定时发送</span><span>自动获取好友</span><span>加密存储</span>
                 </div>
@@ -284,6 +286,19 @@
       <h3 id="noticeTitle">提示</h3>
       <p id="noticeText"></p>
       <div class="choice-list"><button class="choice primary" id="noticeOk">知道了</button></div>
+    </div>
+  </div>
+
+  <div class="modal-backdrop update" id="updateModal" hidden>
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="updateTitle">
+      <h3 id="updateTitle">发现新版本</h3>
+      <p id="updateSub">当前版本 v5.2.20</p>
+      <div class="update-changelog" id="updateChangelog"></div>
+      <div class="choice-list">
+        <button class="choice ghost" id="updateCancel">取消</button>
+        <button class="choice" id="updateLater">休息时更新</button>
+        <button class="choice primary" id="updateNow">现在更新</button>
+      </div>
     </div>
   </div>
 

@@ -41,16 +41,19 @@
 
 ### 2. 安装脚本
 
-**方式一：代码区复制 user.js 文件**
+**方式一：Raw 链接一键安装（推荐）**
 
-1. 前往 [Code](https://github.com/zk26/Douyin_FireHelper) 下载最新 `.user.js` 文件
+- jsDelivr 镜像（国内直连）：`https://gcore.jsdelivr.net/gh/zk26/Douyin_FireHelper@main/DouyinFireHelper.user.js`
+- GitHub Raw（需能访问 GitHub）：`https://raw.githubusercontent.com/zk26/Douyin_FireHelper/main/DouyinFireHelper.user.js`
+
+打开链接后油猴会自动弹出安装页，点「安装」即可。
+
+**方式二：手动复制代码**
+
+1. 前往 [Code](https://github.com/zk26/Douyin_FireHelper) 下载最新 `DouyinFireHelper.user.js` 文件
 2. 打开 Tampermonkey 管理面板
 3. 点击 "+" 新建脚本
 4. 粘贴代码并保存
-
-**方式三：Raw 链接**
-
-直接访问 `https://raw.githubusercontent.com/zk26/Douyin_FireHelper/main/DouyinFireHelper.user.js`，油猴会自动提示安装
 
 ## 使用方法
 
@@ -166,7 +169,36 @@ A: 火花天数从抖音页面读取，如果显示异常可以点击 **📅 天
 
 - 所有数据存储在本地浏览器 (GM_setValue)
 - 不收集任何个人信息
-- 不连接任何远程服务器（后端回调功能除外，仅连接 localhost）
+- 更新检查仅读取公开的版本清单文件，不上传任何本地数据、不携带 Cookie
+- 仅在启用「后端回调」时连接 localhost，不连接其他任何服务器
+
+## 更新
+
+电脑端（油猴脚本）采用**双保险**，两者的判断都基于同一个 `update/latest.json`：
+
+1. **Tampermonkey 自动更新**：元数据里的 `@updateURL` 指向只有几百字节的
+   `update/DouyinFireHelper.meta.js`，油猴按自己的节奏比对 `@version` 后自动升级。
+2. **脚本内提示**：脚本每天最多自检一次（不发轮询定时器），发现新版本时在面板顶部
+   显示「发现新版本 vX.X.X」横幅，点「去更新」跳转安装页，点「稍后」本次不再提示。
+   也可以随时在「设置 → 更新 → 检查更新」里手动检查。
+
+其他两端：
+
+- 手机端（Android）：面板与电脑端同源，不再单独实现更新检查；安装包请到
+  [GitHub Releases](https://github.com/zk26/Douyin_FireHelper/releases) 手动下载 APK 覆盖安装。
+- Windows 便携版：启动时后台自检一次；有新版会弹出**最高优先级**的更新弹窗
+  （显示更新内容 + 三个按钮：现在更新 / 休息时更新 / 取消）。
+  - **现在更新**：打开下载页，下载后替换当前 exe 即可（程序绝不自动覆盖自身文件）。
+  - **休息时更新**：5 分钟内没有开始续火就自动更新；若这期间开始了续火，则等本次
+    任务跑完再更新。
+  - **取消**：弹窗关闭，但更新信息保留在左下角的版本号上，点它随时可以重新打开。
+  - 左下角版本号（如 `v5.2.20 · 检查更新`）本身就是手动检查入口：已是最新会提示
+    「已是最新版本」，有新版则重新弹出上面的更新弹窗。
+
+更新源是四个 jsDelivr 镜像节点（gcore / testingcf / b-cdn / jsdmirror），
+四个源并行竞速、单源 2.5 秒超时，先返回合法结果者胜出。
+某个源连不上会自动降级到下一个，全部失败时沿用上次成功的缓存并静默跳过，
+**不影响脚本原有功能**。
 
 ## 开发
 
@@ -179,9 +211,24 @@ git clone https://github.com/zk26/Douyin_FireHelper.git
 
 # 测试
 # 打开 https://www.douyin.com/chat 查看效果
+
+# 发版前：改根目录 VERSION，然后注入三端版本号并生成 update/ 产物
+node scripts/build-version.mjs
+
+# 验收更新机制（13 条断言，含竞速 / 降级模拟）
+node scripts/verify-update.mjs
 ```
 
 ## 更新日志
+
+### v5.2.21
+
+- 新增版本自检：四个 jsDelivr 镜像节点并行竞速，单源 2.5 秒超时
+- 四个源全部连不上时静默降级（沿用上次成功的缓存），不影响脚本原有功能
+- 面板新增「发现新版本」横幅：去更新 / 稍后；设置页新增「检查更新」按钮
+- Windows 便携版新增启动更新弹窗（现在更新 / 休息时更新 / 取消），左下角版本号可点击检查
+- 版本号统一由根目录 `VERSION` 注入三端，新增 `update/latest.json` 与 `meta.js` 发布产物
+- 修复：README 的 Raw 安装链接指向不存在的脚本路径
 
 ### v5.2.20
 
@@ -192,6 +239,9 @@ git clone https://github.com/zk26/Douyin_FireHelper.git
 - 按新版模板统一正常、重燃、即将消失消息
 - 增强火花状态识别，面板显示实际识别到的最大天数
 - 优化登录流程与好友列表自动获取
+- 新增版本自检：面板横幅提示新版本，支持「去更新 / 稍后」
+- 设置面板新增「检查更新」按钮，更新源四路并行竞速、2.5 秒超时
+- 版本号统一由根目录 `VERSION` 注入，新增 `update/` 发布产物
 
 ### v5.2.1
 

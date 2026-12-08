@@ -4,12 +4,17 @@ const { app, BrowserWindow, ipcMain, session, shell, Notification, Tray, Menu, n
 const fs = require('fs');
 const path = require('path');
 
-// 应用本身不需要打开任何外部链接，统一拦截自定义协议
+// 应用本身不需要打开任何外部链接，统一拦截自定义协议。
+// 唯一的例外：更新提示里「现在更新」要打开的下载页，由主进程按 URL 精确放行。
+const externalAllowPrefixes = [];
 const originalOpenExternal = shell.openExternal.bind(shell);
 shell.openExternal = async url => {
   try {
     const u = new URL(String(url));
     if (u.protocol === 'https:' && (u.hostname === 'www.douyin.com' || u.hostname === 'douyin.com')) {
+      return originalOpenExternal(u.href);
+    }
+    if (u.protocol === 'https:' && externalAllowPrefixes.some(p => u.href.startsWith(p))) {
       return originalOpenExternal(u.href);
     }
     sendToUI('log', { level: 'WARNING', msg: `已拦截外部链接: ${String(url).slice(0, 80)}`, time: new Date().toLocaleTimeString('zh-CN', { hour12: false }) });
@@ -22,6 +27,7 @@ const CORE_DIR = path.join(RES_DIR, 'core');
 const USERJS_PATH = path.join(RES_DIR, '猴管', 'DouyinFireHelper.user.js');
 
 const { buildInjectionScript } = require(path.join(CORE_DIR, 'injector.js'));
+const { checkForUpdate, notifyBackend } = require('./update-check');
 const { createStore } = require('./secure-store');
 
 // ------------------------------------------------------------------
@@ -250,7 +256,7 @@ function createUIWindow() {
     height: 760,
     minWidth: 760,
     minHeight: 600,
-    title: '抖音续火助手 v5.2.20',
+    title: '抖音续火助手 v5.2.21',
     icon: APP_ICON || undefined,
     backgroundColor: nativeTheme.shouldUseDarkColors ? '#0d0d1a' : '#f5f6fa',
     autoHideMenuBar: true,
@@ -283,7 +289,7 @@ function createUIWindow() {
 
 function createTray() {
   tray = new Tray(TRAY_ICON);
-  tray.setToolTip('抖音续火助手 v5.2.20');
+  tray.setToolTip('抖音续火助手 v5.2.21');
   const menu = Menu.buildFromTemplate([
     { label: '打开主界面', click: () => { if (!uiWin || uiWin.isDestroyed()) createUIWindow(); else { uiWin.show(); uiWin.focus(); } } },
     { type: 'separator' },
@@ -306,11 +312,131 @@ function createTray() {
 }
 
 // ------------------------------------------------------------------
+// 更新检查（旁路功能）：四源竞速，命中新版本后：
+//   1) 落盘 + 一行日志；
+//   2) 推给渲染层弹窗（最高优先级，三个按钮）；
+//   3) 启用后端回调时按 CallbackService 的格式推给 localhost。
+// 任何环节失败都静默，不阻塞主流程。
+// 注意：本段必须在模块顶层——get-state 与 engine:event 两个处理器在
+// gotLock 分支之外注册，块级声明会让它们抛 ReferenceError。
+// ------------------------------------------------------------------
+const UPDATE_IDLE_MS = 5 * 60 * 1000; // 「休息时更新」的空闲等待
+let pendingUpdate = null;              // { version, changelog, url, source, local }
+let updateDeferred = false;            // 用户选了「休息时更新」
+let updateIdleTimer = null;
+
+function updateLog(level, msg) {
+  try { sendToUI('log', { level, msg, time: new Date().toLocaleTimeString('zh-CN', { hour12: false }) }); } catch (_) { /* 忽略 */ }
+  try {
+    // 便携版没有控制台，落一行到用户数据目录，方便排查
+    fs.appendFileSync(path.join(app.getPath('userData'), 'update-check.log'),
+      `[${new Date().toISOString()}] ${level} ${msg}\n`, 'utf8');
+  } catch (_) { /* 忽略 */ }
+}
+
+function rememberPending(info) {
+  pendingUpdate = info;
+  if (secureStore) secureStore.set('pendingUpdate', info);
+  if (info && info.url && !externalAllowPrefixes.includes(info.url)) externalAllowPrefixes.push(info.url);
+}
+
+function clearPending() {
+  pendingUpdate = null;
+  updateDeferred = false;
+  clearTimeout(updateIdleTimer);
+  if (secureStore) secureStore.del('pendingUpdate');
+}
+
+/** 真正执行更新：打开下载页（绝不自覆盖便携版自身文件） */
+async function applyUpdate(reason) {
+  const info = pendingUpdate;
+  if (!info || !info.url) return false;
+  updateDeferred = false;
+  clearTimeout(updateIdleTimer);
+  if (!externalAllowPrefixes.includes(info.url)) externalAllowPrefixes.push(info.url);
+  try {
+    await shell.openExternal(info.url);
+    updateLog('INFO', `已打开 v${info.version} 下载页（${reason}）`);
+    sendToUI('update-applied', { version: info.version, reason });
+    clearPending();
+    return true;
+  } catch (_) {
+    updateLog('WARNING', '打开下载页失败，请手动访问 Release 页面');
+    return false;
+  }
+}
+
+/** 「休息时更新」：空闲 5 分钟后执行；期间若开始续火，等任务结束再执行 */
+function scheduleDeferredUpdate() {
+  if (!pendingUpdate) return false;
+  updateDeferred = true;
+  clearTimeout(updateIdleTimer);
+  updateIdleTimer = setTimeout(() => {
+    if (!updateDeferred || !pendingUpdate) return;
+    if (engineTaskRunning) return; // 正在续火 → 交给 done 事件触发
+    applyUpdate('空闲 5 分钟');
+  }, UPDATE_IDLE_MS);
+  return true;
+}
+
+async function runUpdateCheck() {
+  try {
+    const core = require(path.join(CORE_DIR, 'update-check.js'));
+    const localVersion = app.getVersion();
+    const today = new Date();
+    const todayStr = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
+    const lastDate = secureStore ? secureStore.get('updateAutoDate', '') : '';
+    if (!core.shouldCheckToday(lastDate, todayStr)) return;
+    if (secureStore) secureStore.set('updateAutoDate', todayStr);
+
+    const r = await checkForUpdate({ core, localVersion });
+    if (!r.ok) {
+      updateLog('WARNING', '更新检查: 暂时无法检查（已静默降级，不影响使用）');
+      return;
+    }
+    if (!r.isNewer) {
+      updateLog('INFO', `更新检查: 已是最新 v${localVersion}`);
+      return;
+    }
+    const info = {
+      version: r.remote,
+      local: localVersion,
+      changelog: r.latest.changelog || '',
+      url: (r.latest.windows && r.latest.windows.url) || '',
+      source: r.source,
+    };
+    if (!info.url) {
+      updateLog('WARNING', `发现新版本 v${r.remote}，但清单里没有 Windows 下载地址`);
+      return;
+    }
+    rememberPending(info);
+    updateLog('INFO', `发现新版本 v${r.remote}（本地 v${localVersion}，来源 ${r.source}，${r.elapsed}ms）`);
+    sendToUI('update-available', info);
+
+    if (secureStore && secureStore.get('enableCallback', false)) {
+      const port = Number(secureStore.get('callbackPort', 7788)) || 7788;
+      await notifyBackend({
+        event: 'update-available',
+        local: localVersion,
+        remote: r.remote,
+        source: r.source,
+        url: (r.latest.userscript && r.latest.userscript.install) || '',
+        changelog: r.latest.changelog || '',
+      }, port);
+    }
+  } catch (_) {
+    // 旁路功能：任何异常都不影响主流程
+  }
+}
+
+// ------------------------------------------------------------------
 // IPC（渲染进程 → 主进程）
 // ------------------------------------------------------------------
 ipcMain.handle('get-state', async () => ({
   cookie: await getCookieString(),
   engineRunning: !!(engineWin && !engineWin.isDestroyed()),
+  version: app.getVersion(),
+  update: pendingUpdate,
 }));
 ipcMain.handle('save-cookie', async (_e, str) => {
   const r = await setCookieString(str);
@@ -398,6 +524,10 @@ ipcMain.on('engine:event', async (_e, payload) => {
   if (ev === 'ready') engineTaskRunning = !!(data && ['SearchingUser', 'SendMessage'].includes(data.state));
   if (ev === 'state') engineTaskRunning = !!(data && ['SearchingUser', 'SendMessage'].includes(data.to));
   if (ev === 'done') engineTaskRunning = false;
+
+  // 「休息时更新」：开跑就暂停空闲计时，跑完立刻更新
+  if (engineTaskRunning && updateDeferred) clearTimeout(updateIdleTimer);
+  if (ev === 'done' && updateDeferred && pendingUpdate) applyUpdate('续火任务已完成');
 
   if (ev === 'notification') {
     const now = Date.now();
@@ -502,8 +632,40 @@ if (!gotLock) {
     }
   });
 
+  // IPC：渲染层主动查版本 / 触发检查 / 处理三个按钮
+  ipcMain.handle('update-check', async () => {
+    try {
+      const core = require(path.join(CORE_DIR, 'update-check.js'));
+      const localVersion = app.getVersion();
+      const r = await checkForUpdate({ core, localVersion });
+      if (!r.ok) return { ok: false };
+      const info = {
+        version: r.remote,
+        local: localVersion,
+        changelog: r.latest.changelog || '',
+        url: (r.latest.windows && r.latest.windows.url) || '',
+        source: r.source,
+      };
+      if (r.isNewer && info.url) rememberPending(info);
+      return { ok: true, isNewer: !!r.isNewer, ...info };
+    } catch (_) {
+      return { ok: false };
+    }
+  });
+
+  ipcMain.handle('update-action', async (_e, action) => {
+    if (action === 'now') return { ok: await applyUpdate('用户选择现在更新') };
+    if (action === 'later') return { ok: scheduleDeferredUpdate() };
+    if (action === 'cancel') return { ok: true };
+    return { ok: false };
+  });
+
+
   app.whenReady().then(async () => {
     secureStore = createStore(app.getPath('userData'));
+    // 上次已发现但没处理的更新（用户点了取消/休息时更新）：重启后依然能在底栏找回
+    const savedPending = secureStore.get('pendingUpdate', null);
+    if (savedPending && savedPending.version && savedPending.url) rememberPending(savedPending);
     const savedCookie = secureStore.get('cookie', '');
     if (savedCookie) {
       const cookies = await engineSession().cookies.get({ url: DOUYIN_URL });
@@ -512,6 +674,7 @@ if (!gotLock) {
     createUIWindow();
     createTray();
     if (secureStore.get('autoStartEngine', true)) setTimeout(() => startEngine(), 800);
+    setTimeout(() => { runUpdateCheck(); }, 4000);
   });
 
   // 关闭所有窗口不退出（托盘控制退出）

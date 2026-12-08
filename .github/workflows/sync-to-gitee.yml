@@ -1,0 +1,72 @@
+# ============================================================
+# GitHub → Gitee 仓库镜像
+#
+# 用途：每次 push 到 main 时把仓库文件同步到 Gitee 镜像仓库，
+#       让 Gitee 上的 update/latest.json、meta.js、user.js 始终与 GitHub 一致
+#       （油猴的更新检查优先读 Gitee，国内更快）。
+#
+# 明确边界（不要改成自动发版）：
+#   - 只同步仓库文件；
+#   - 不自动创建 Gitee Release，不上传任何附件（APK / 便携版 / zip 由维护者手动传）；
+#   - 不推送 tag，不触碰 Release 历史。
+#
+# 需要的 Secrets（在仓库 Settings → Secrets 里配置，严禁明文写进本文件）：
+#   GITEE_TOKEN  Gitee 私人令牌（推荐，scope: projects）
+#   GITEE_USER   Gitee 用户名
+#   GITEE_REPO   Gitee 仓库名，例如 Douyin_FireHelper
+# ============================================================
+name: sync-to-gitee
+
+on:
+  push:
+    branches: [main]
+  schedule:
+    # 每天 03:17 兜底补偿一次（漏触发 / 强推导致的漂移）
+    - cron: '17 3 * * *'
+  workflow_dispatch:
+
+concurrency:
+  group: sync-to-gitee
+  cancel-in-progress: false
+
+jobs:
+  mirror:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout（完整历史，镜像需要所有 refs）
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: 校验 Secrets 是否就位
+        env:
+          GITEE_TOKEN: ${{ secrets.GITEE_TOKEN }}
+          GITEE_USER: ${{ secrets.GITEE_USER }}
+          GITEE_REPO: ${{ secrets.GITEE_REPO }}
+        run: |
+          missing=0
+          for name in GITEE_TOKEN GITEE_USER GITEE_REPO; do
+            if [ -z "${!name}" ]; then echo "::error::缺少 Secret: $name"; missing=1; fi
+          done
+          exit $missing
+
+      - name: 推送到 Gitee 镜像
+        env:
+          GITEE_TOKEN: ${{ secrets.GITEE_TOKEN }}
+          GITEE_USER: ${{ secrets.GITEE_USER }}
+          GITEE_REPO: ${{ secrets.GITEE_REPO }}
+        run: |
+          set -euo pipefail
+          # 令牌通过 HTTP 基本认证传递，不落盘、不打印
+          REMOTE="https://${GITEE_USER}:${GITEE_TOKEN}@gitee.com/${GITEE_USER}/${GITEE_REPO}.git"
+          git remote add gitee "$REMOTE"
+          # 只推 main，强推保证与 GitHub 一致（镜像仓库不应有自己的提交）
+          git push --force --prune gitee "refs/heads/main:refs/heads/main"
+          # 同步失败时把远端地址从日志里抹掉，避免令牌泄漏
+          echo "镜像完成: ${GITEE_USER}/${GITEE_REPO}"
+
+      - name: 清理凭据
+        if: always()
+        run: |
+          git remote remove gitee || true

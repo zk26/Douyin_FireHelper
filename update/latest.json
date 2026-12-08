@@ -1,5 +1,5 @@
 {
-  "version": "5.3.0",
+  "version": "5.3.1",
   "changelog": "- 登录窗口重做：内嵌抖音专用登录页（扫码 + 手机号），修复小窗口下显示残缺\n- 登录窗口改用主进程 BrowserView 定位，拦截 `bytedance://` 唤起 App 的系统弹窗\n- 侧边栏版本徽标文字垂直居中\n- 更新源移除不可达的 jsdelivr.b-cdn.net，改为三源并行竞速",
   "userscript": {
     "meta": "https://gcore.jsdelivr.net/gh/zk26/Douyin_FireHelper@main/update/DouyinFireHelper.meta.js",

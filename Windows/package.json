@@ -1,6 +1,6 @@
 {
   "name": "douyin-fire-helper",
-  "version": "5.2.21",
+  "version": "5.3.0",
   "description": "抖音续火助手 Windows 版（无头浏览器自动化续火）",
   "main": "main.js",
   "author": "zk26",

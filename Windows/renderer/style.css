@@ -168,8 +168,13 @@ button { cursor: pointer; }
   width: 3px; border-radius: 2px; background: var(--primary);
 }
 .sidebar-foot { padding: var(--space-4) var(--space-3) 0; border-top: 1px solid var(--border); font-size: 11px; color: var(--text-3); }
-.sidebar-foot .dot { display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--success); margin-right: 6px; }
-#versionFoot { cursor: pointer; border-radius: 8px; transition: color 0.15s var(--ease), background 0.15s var(--ease); }
+.sidebar-foot .dot { display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--success); margin-right: 6px; flex: none; }
+#versionFoot {
+  display: flex; align-items: center;
+  height: 32px; padding: 0 10px; margin: 0 -10px;
+  cursor: pointer; border-radius: 8px;
+  transition: color 0.15s var(--ease), background 0.15s var(--ease);
+}
 #versionFoot:hover { color: var(--text-1); background: var(--surface-2); }
 #versionFoot:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
 

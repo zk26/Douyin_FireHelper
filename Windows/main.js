@@ -1,6 +1,6 @@
 'use strict';
 
-const { app, BrowserWindow, ipcMain, session, shell, Notification, Tray, Menu, nativeImage, nativeTheme } = require('electron');
+const { app, BrowserWindow, BrowserView, ipcMain, session, shell, Notification, Tray, Menu, nativeImage, nativeTheme } = require('electron');
 const fs = require('fs');
 const path = require('path');
 
@@ -67,6 +67,7 @@ let loginWin = null;
 let loginView = null;
 let loginRect = null;
 let loginViewExpanded = false;
+let loginViewReady = false;
 let loginLoadWatchdog = null;
 let tray = null;
 let injectionScript = null;
@@ -253,6 +254,7 @@ function startLogin() {
   loginView.setBounds({ x: 0, y: 0, width: 0, height: 0 });
   loginRect = null;
   loginViewExpanded = false;
+  loginViewReady = false;
   loginView.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   loginView.webContents.loadURL(LOGIN_PAGE_URL);
 
@@ -264,6 +266,7 @@ function startLogin() {
     sendLoginStatus(/login_page|passport/.test(url || '') ? 'input' : 'ok');
   });
   loginView.webContents.on('dom-ready', async () => {
+    loginViewReady = true;
     try {
       const sw = await loginView.webContents.executeJavaScript('document.documentElement.scrollWidth');
       const b = loginView.getBounds();
@@ -518,7 +521,13 @@ ipcMain.on('login-rect', (_e, r) => {
     width: Math.max(1, Math.round(r.width)),
     height: Math.max(1, Math.round(r.height)),
   };
-  if (loginView && loginWin && !loginWin.isDestroyed() && loginViewExpanded) {
+  if (!loginView || !loginWin || loginWin.isDestroyed()) return;
+  // 渲染层上报晚于 dom-ready 时立即展开，而不是永远停在 0×0（否则卡片空白）
+  if (loginViewReady && !loginViewExpanded) {
+    loginView.setBounds(loginRect);
+    loginViewExpanded = true;
+    if (loginLoadWatchdog) { clearTimeout(loginLoadWatchdog); loginLoadWatchdog = null; }
+  } else if (loginViewExpanded) {
     loginView.setBounds(loginRect);
   }
 });
@@ -527,6 +536,7 @@ ipcMain.handle('login-retry', () => {
   if (!loginView || loginView.webContents.isDestroyed()) return;
   loginView.setBounds({ x: 0, y: 0, width: 0, height: 0 });
   loginViewExpanded = false;
+  loginViewReady = false;
   sendLoginStatus('loading');
   if (loginLoadWatchdog) clearTimeout(loginLoadWatchdog);
   loginLoadWatchdog = setTimeout(() => {

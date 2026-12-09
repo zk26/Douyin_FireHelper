@@ -10,7 +10,7 @@
     "sha256": ""
   },
   "windows": {
-    "url": "https://github.com/zk26/Douyin_FireHelper/releases",
-    "sha256": ""
+    "url": "https://github.com/zk26/Douyin_FireHelper/releases/download/v5.3.3/DOUyinghuohua-FireHelper-5.3.3-Windows-x64-Portable.exe",
+    "sha256": "2bf56a44a959c17029b897bb4c8b60ee190279aad4b23f8756454803ef85a8e1"
   }
 }

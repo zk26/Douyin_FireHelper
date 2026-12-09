@@ -1,6 +1,6 @@
 {
-  "version": "5.3.2",
-  "changelog": "- 修复登录窗口一直转圈打不开：补上缺失的 `BrowserView` 导入（此前点「登录」即抛 ReferenceError）\n- 登录状态事件在预加载层缓存回放，页面脚本接管前不丢失 loading/ready 状态\n- 登录卡片尺寸上报晚于页面就绪时也能立即展开视图，不再出现空白卡片\n- 手机端注入资产与源同步：补齐更新自检与 5.2.20 之后的功能，并带上安全修复（`GM_xmlhttpRequest` 只放行 localhost 与三个更新源，不再携带 Cookie）\n- 原生宿主（手机端 / Windows 内嵌页）现在能真正完成脚本内更新自检：适配层提供 `GM_info` 版本号，并放行三个更新源的只读 GET\n- 清理历史构建产物",
+  "version": "5.3.3",
+  "changelog": "- 更新源新增 Gitee 镜像仓库（`@connect` 同步补上 `gitee.com` 与 `raw.giteeusercontent.com`）\n- 更新检查改为取版本最高的结果：不再被 CDN 旧缓存抢先误判「已是最新」，比本地新时仍然立即返回\n- 手机端与 Windows 内嵌页的适配层白名单同步放行 Gitee 两个域名（只读 GET、不带凭据）",
   "userscript": {
     "meta": "https://gcore.jsdelivr.net/gh/zk26/Douyin_FireHelper@main/update/DouyinFireHelper.meta.js",
     "install": "https://gcore.jsdelivr.net/gh/zk26/Douyin_FireHelper@main/DouyinFireHelper.user.js"
@@ -10,7 +10,7 @@
     "sha256": ""
   },
   "windows": {
-    "url": "https://github.com/zk26/Douyin_FireHelper/releases/download/v5.3.2/DOUyinghuohua-FireHelper-5.3.2-Windows-x64-Portable.exe",
-    "sha256": "af2318248cb18ed7dc0a0081071d105c3773a5ce6eaad07962e835bb23476c4a"
+    "url": "https://github.com/zk26/Douyin_FireHelper/releases",
+    "sha256": ""
   }
 }

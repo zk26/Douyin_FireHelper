@@ -70,7 +70,7 @@ async function checkForUpdate(opts) {
   const { core, localVersion } = opts || {};
   if (!core || typeof core.raceLatest !== 'function') return { ok: false, reason: 'no-core' };
   try {
-    const r = await core.raceLatest({ feeds: core.FEEDS, request: fetchRequest, timeoutMs: core.TIMEOUT_MS });
+    const r = await core.raceLatest({ feeds: core.FEEDS, request: fetchRequest, timeoutMs: core.TIMEOUT_MS, floor: localVersion });
     if (!r || !r.ok) return { ok: false, reason: 'offline', elapsed: r && r.elapsed };
     return {
       ok: true,

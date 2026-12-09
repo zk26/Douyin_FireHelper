@@ -19,6 +19,7 @@ import {
   USERJS_PUBLIC_PATH,
   META_PATH,
   LATEST_PATH,
+  FEEDS,
   FEED_HOSTS,
   EXTRA_CONNECT_HOSTS,
 } from './update-config.mjs';
@@ -138,12 +139,29 @@ check(4, 'meta.js 与主脚本元数据逐项一致（除 @updateURL/@downloadUR
 // ------------------------------------------------------------
 // 5. @connect 覆盖全部源 host
 // ------------------------------------------------------------
-check(5, '@connect 覆盖全部源 host', () => {
-  const connects = new Set(getMeta(userMeta, 'connect'));
+check(5, '@connect / 更新源 / 适配层白名单 与配置一致', () => {
   const need = [...new Set([...FEED_HOSTS, ...EXTRA_CONNECT_HOSTS])];
+
+  const connects = new Set(getMeta(userMeta, 'connect'));
   const missing = need.filter((h) => !connects.has(h));
   if (missing.length) throw new Error(`缺 @connect: ${missing.join(', ')}`);
-  return `${need.length} 个 host 全覆盖`;
+
+  // core 的 FEEDS 必须与配置一致，避免两边各改各的
+  const coreFeeds = C.FEEDS.map((f) => `${f.name} ${f.url}`).join(' | ');
+  const cfgFeeds = FEEDS.map((f) => `${f.name} ${f.url}`).join(' | ');
+  if (coreFeeds !== cfgFeeds) {
+    throw new Error(`core FEEDS 与 update-config 不一致:\n  core: ${coreFeeds}\n  cfg:  ${cfgFeeds}`);
+  }
+
+  // 原生宿主的 fetch 白名单必须覆盖同一批 host
+  const shim = read(path.join(ROOT, 'core', 'gm-shim.js'));
+  const m = /var UPDATE_HOSTS = \[([^\]]*)\]/.exec(shim);
+  if (!m) throw new Error('gm-shim 缺少 UPDATE_HOSTS');
+  const shimHosts = new Set(m[1].split(',').map((s) => s.trim().replace(/^'|'$/g, '')).filter(Boolean));
+  const shimMissing = need.filter((h) => !shimHosts.has(h));
+  if (shimMissing.length) throw new Error(`gm-shim 白名单缺: ${shimMissing.join(', ')}`);
+
+  return `${need.length} 个 host 全覆盖（@connect / core FEEDS / gm-shim）`;
 });
 
 // ------------------------------------------------------------
@@ -360,8 +378,9 @@ async function checkAsync(id, title, fn) {
 }
 
 async function runAsyncCases() {
-  await checkAsync(12, '竞速：慢源 3s / 快源即时 → 采纳快源且总耗时 < 3000ms', async () => {
-    const detail = await withServer((req, res) => {
+  await checkAsync(12, '竞速取最高版本：比本地新立即胜出 / 旧缓存不误判', async () => {
+    // 场景 1：快源版本比 floor 新 → 不等慢源，立即采纳
+    const fast = await withServer((req, res) => {
       if (req.url === '/slow') {
         setTimeout(() => {
           res.writeHead(200, { 'Content-Type': 'application/json' });
@@ -377,15 +396,61 @@ async function runAsyncCases() {
         { name: 'fast', url: `${base}/fast` },
       ];
       const t0 = Date.now();
-      const r = await C.raceLatest({ feeds, request: fetchRequest, timeoutMs: 2500 });
+      const r = await C.raceLatest({ feeds, request: fetchRequest, timeoutMs: 2500, floor: '5.0.0' });
       const elapsed = Date.now() - t0;
       if (!r || !r.ok) throw new Error('竞速未成功');
       if (r.source !== 'fast') throw new Error(`采纳了错误的源: ${r.source}`);
       if (r.latest.version !== '99.0.0') throw new Error('采纳了错误的内容');
-      if (elapsed >= 3000) throw new Error(`总耗时 ${elapsed}ms，未在慢源返回前决出`);
+      if (elapsed >= 1000) throw new Error(`比本地新却等了 ${elapsed}ms，没有提前胜出`);
       return `${elapsed}ms 采纳 fast`;
     });
-    return detail;
+
+    // 场景 2：先到的是 CDN 旧缓存，稍后才有更新版本 → 必须取更新的那个
+    const stale = await withServer((req, res) => {
+      if (req.url === '/fresh') {
+        setTimeout(() => {
+          res.writeHead(200, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify(fastPayload));
+        }, 600);
+        return;
+      }
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ ...fastPayload, version: '1.0.0' }));
+    }, async (base) => {
+      const feeds = [
+        { name: 'stale', url: `${base}/stale` },
+        { name: 'fresh', url: `${base}/fresh` },
+      ];
+      const r = await C.raceLatest({ feeds, request: fetchRequest, timeoutMs: 2500, floor: '5.0.0' });
+      if (!r || !r.ok) throw new Error('旧缓存场景未成功');
+      if (r.source !== 'fresh') throw new Error(`被旧缓存抢先: ${r.source}`);
+      if (r.latest.version !== '99.0.0') throw new Error(`取了旧版本 ${r.latest.version}`);
+      return '旧缓存未误判';
+    });
+
+    // 场景 3：不给 floor 时也必须取最高版本，而不是先到的
+    const noFloor = await withServer((req, res) => {
+      if (req.url === '/fresh') {
+        setTimeout(() => {
+          res.writeHead(200, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify(fastPayload));
+        }, 400);
+        return;
+      }
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ ...fastPayload, version: '1.0.0' }));
+    }, async (base) => {
+      const feeds = [
+        { name: 'stale', url: `${base}/stale` },
+        { name: 'fresh', url: `${base}/fresh` },
+      ];
+      const r = await C.raceLatest({ feeds, request: fetchRequest, timeoutMs: 2500 });
+      if (!r || !r.ok) throw new Error('无 floor 场景未成功');
+      if (r.latest.version !== '99.0.0') throw new Error(`无 floor 时取了旧版本 ${r.latest.version}`);
+      return '无 floor 也取最高';
+    });
+
+    return `${fast}；${stale}；${noFloor}`;
   });
 
   await checkAsync(13, '降级：全部源失败 → 静默返回 {ok:false}，不抛异常', async () => {

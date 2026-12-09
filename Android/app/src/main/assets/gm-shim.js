@@ -52,7 +52,7 @@
 
   // 脚本仅用 GM_xmlhttpRequest 做 localhost 后端回调与更新源读取，fetch 即可满足
   // 更新源只放行 https + GET，且不带任何凭据（与油猴端 @connect 范围一致）
-  var UPDATE_HOSTS = ['gcore.jsdelivr.net', 'testingcf.jsdelivr.net', 'cdn.jsdmirror.com'];
+  var UPDATE_HOSTS = ['gcore.jsdelivr.net', 'testingcf.jsdelivr.net', 'cdn.jsdmirror.com', 'gitee.com', 'raw.giteeusercontent.com'];
 
   function allowedUrl(url, method) {
     try {
@@ -132,7 +132,7 @@
 
   // 版本号由 scripts/build-version.mjs 注入；未注入时不暴露 GM_info，
   // 脚本会退回「暂时无法检查」，不会拿占位符当版本号
-  var SCRIPT_VERSION = '5.3.2';
+  var SCRIPT_VERSION = '5.3.3';
   if (/^\d+\.\d+\.\d+$/.test(SCRIPT_VERSION)) {
     window.GM_info = { script: { version: SCRIPT_VERSION } };
   }

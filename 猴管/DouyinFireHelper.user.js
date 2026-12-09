@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         续火花助手
 // @namespace    http://tampermonkey.net/
-// @version      5.3.2
+// @version      5.3.3
 // @updateURL    https://gcore.jsdelivr.net/gh/zk26/Douyin_FireHelper@main/update/DouyinFireHelper.meta.js
 // @downloadURL  https://gcore.jsdelivr.net/gh/zk26/Douyin_FireHelper@main/DouyinFireHelper.user.js
 // @description  每天自动发送续火消息，支持多用户、火花天数识别、自动重试、后端回调、历史日志。
@@ -22,6 +22,8 @@
 // @connect      gcore.jsdelivr.net
 // @connect      testingcf.jsdelivr.net
 // @connect      cdn.jsdmirror.com
+// @connect      gitee.com
+// @connect      raw.giteeusercontent.com
 // @connect      localhost
 // @license      MIT
 // ==/UserScript==
@@ -1741,7 +1743,7 @@
 // 因此必须零依赖、零顶层副作用、不能用 import/export。
 //
 // 契约：
-//  - 三个源并行竞速，单源超时 2500ms，先到且合法者胜出，其余 abort；
+//  - 四个源并行竞速，单源超时 2500ms，取版本最高者（比本地新则立即胜出），其余 abort；
 //  - 全失败返回 { ok:false }，不抛异常、不弹窗；
 //  - 版本比较是 SemVer 数值比较，忽略 v 前缀。
 // ============================================================
@@ -1759,6 +1761,10 @@
 
   /** 更新源数组：顺序即优先级展示顺序，但请求是并行的 */
   var FEEDS = [
+    {
+      name: 'gitee',
+      url: 'https://gitee.com/ikee002/Douyin_FireHelper/raw/main/update/latest.json'
+    },
     {
       name: 'jsdelivr-gcore',
       url: 'https://gcore.jsdelivr.net/gh/zk26/Douyin_FireHelper@main/update/latest.json'
@@ -1805,12 +1811,18 @@
   }
 
   /**
-   * 多源并行竞速。
+   * 多源并行竞速，取版本最高者。
+   *
+   * 传入 opts.floor（本地版本）时，只要有源返回比 floor 更新的版本就立即胜出，
+   * 不必等其余源；否则等到全部返回或超时再取最高版本——否则 CDN 的旧缓存会先到，
+   * 把「其实有新版」误判成「已是最新」。
+   *
    * @param {object} opts
    * @param {Array}  opts.feeds      源列表（默认 FEEDS）
    * @param {Function} opts.request  (url, timeoutMs, cb) => { abort() }；cb 只应被调用一次，
    *                                 参数为 { ok:boolean, json?:object }
    * @param {number} [opts.timeoutMs]
+   * @param {string} [opts.floor]    本地版本；用于提前胜出判断
    * @param {number} [opts.now]
    * @returns {Promise<{ok:boolean, latest?:object, source?:string, url?:string,
    *                    at?:number, elapsed:number, errors?:Array}>}
@@ -1821,23 +1833,31 @@
     var request = options.request;
     var timeoutMs = options.timeoutMs || TIMEOUT_MS;
     var clock = options.now || function () { return Date.now(); };
+    var floor = options.floor || null;
     var startedAt = clock();
 
     return new Promise(function (resolve) {
       var settled = false;
-      var failures = 0;
+      var pending = 0;
       var errors = [];
       var aborters = [];
+      var best = null;
+      var timer = null;
 
       function finish(payload) {
         if (settled) return;
         settled = true;
+        if (timer) clearTimeout(timer);
         // 胜出即终止其余请求，避免幽灵回调
         for (var i = 0; i < aborters.length; i++) {
           try { aborters[i](); } catch (_) { /* 忽略 abort 异常 */ }
         }
         payload.elapsed = clock() - startedAt;
         resolve(payload);
+      }
+
+      function win() {
+        finish({ ok: true, latest: best.json, source: best.feed.name, url: best.feed.url, at: clock() });
       }
 
       if (typeof request !== 'function' || !feeds.length) {
@@ -1847,24 +1867,24 @@
 
       // 关键：所有请求在同一个同步块内全部发起，绝不串行等待
       feeds.forEach(function (feed) {
+        pending++;
         var handled = false;
         function done(res) {
           if (handled) return;
           handled = true;
           if (settled) return;
           if (res && res.ok && isValidLatest(res.json)) {
-            finish({
-              ok: true,
-              latest: res.json,
-              source: feed.name,
-              url: feed.url,
-              at: clock()
-            });
-            return;
+            if (!best || compareSemver(res.json.version, best.json.version) > 0) {
+              best = { json: res.json, feed: feed };
+            }
+            // 已经比本地新：不必等其余源
+            if (floor && compareSemver(best.json.version, floor) > 0) { win(); return; }
+          } else {
+            errors.push({ source: feed.name, reason: res && res.reason ? res.reason : 'invalid' });
           }
-          errors.push({ source: feed.name, reason: res && res.reason ? res.reason : 'invalid' });
-          failures++;
-          if (failures >= feeds.length) finish({ ok: false, errors: errors });
+          pending--;
+          if (pending > 0) return;
+          if (best) win(); else finish({ ok: false, errors: errors });
         }
         var handle;
         try {
@@ -1875,6 +1895,11 @@
         }
         if (handle && typeof handle.abort === 'function') aborters.push(handle.abort);
       });
+
+      // 超时兜底：取目前已到的最高版本，全失败则静默降级
+      timer = setTimeout(function () {
+        if (best) win(); else finish({ ok: false, errors: errors });
+      }, timeoutMs);
     });
   }
 
@@ -1967,7 +1992,7 @@
       if (busy) return { ok: false, reason: 'busy' };
       busy = true;
       try {
-        const r = await C.raceLatest({ feeds: C.FEEDS, request: gmRequest, timeoutMs: C.TIMEOUT_MS });
+        const r = await C.raceLatest({ feeds: C.FEEDS, request: gmRequest, timeoutMs: C.TIMEOUT_MS, floor: local });
         if (r && r.ok) {
           sv(KEY_CACHE, { at: r.at, v: r.latest.version, source: r.source });
           return {

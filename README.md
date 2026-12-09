@@ -215,18 +215,24 @@ git clone https://github.com/zk26/Douyin_FireHelper.git
 # 发版前：改根目录 VERSION，然后注入三端版本号并生成 update/ 产物
 node scripts/build-version.mjs
 
-# 验收更新机制（13 条断言，含竞速 / 降级模拟）
+# 验收更新机制（14 条断言，含竞速 / 降级模拟）
 node scripts/verify-update.mjs
 ```
 
 ## 更新日志
 
+### v5.3.2
+
+- 修复登录窗口一直转圈打不开：补上缺失的 `BrowserView` 导入（此前点「登录」即抛 ReferenceError）
+- 登录状态事件在预加载层缓存回放，页面脚本接管前不丢失 loading/ready 状态
+- 登录卡片尺寸上报晚于页面就绪时也能立即展开视图，不再出现空白卡片
+- 手机端注入资产与源同步：补齐更新自检与 5.2.20 之后的功能，并带上安全修复（`GM_xmlhttpRequest` 只放行 localhost 与三个更新源，不再携带 Cookie）
+- 原生宿主（手机端 / Windows 内嵌页）现在能真正完成脚本内更新自检：适配层提供 `GM_info` 版本号，并放行三个更新源的只读 GET
+- 清理历史构建产物
+
 ### v5.3.1
 
-- 登录窗口重做：内嵌抖音专用登录页（扫码 + 手机号），修复小窗口下显示残缺
-- 登录窗口改用主进程 BrowserView 定位，拦截 `bytedance://` 唤起 App 的系统弹窗
-- 侧边栏版本徽标文字垂直居中
-- 更新源移除不可达的 jsdelivr.b-cdn.net，改为三源并行竞速
+- 与 v5.3.0 内容一致，本次仅提升版本号并作为 Latest 发布，用于验证三端更新推送链路
 
 ### v5.3.0
 

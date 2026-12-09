@@ -101,16 +101,21 @@
   // §5  Config — 带版本号和迁移
   // ============================================================
   class Config {
-    static VERSION = 4;
+    static VERSION = 5;
+    static MSG = Object.freeze({
+      custom: '续火！！续火！！     🔥火花已续 [天数] 天',
+      reignite: '续火！！！ 🔥火花已断     重燃中 [重燃进度]',
+      expiring: '快点续火！！！ 火花还有 [剩余天数]消失了！',
+    });
     static DEF = Object.freeze({
-      configVersion: 4,
+      configVersion: 5,
       baseMessage: '续火', sendTime: '00:01:00', sendTimeRandom: false,
       sendTimeRangeStart: '23:30:00', sendTimeRangeEnd: '00:30:00',
       maxRetryCount: 3, targetUsernames: '', userSearchTimeout: 15000,
       maxHistoryLogs: 300, pageLoadWaitTime: 5000, multiUserMode: 'sequential',
-      fireDays: 1, lastFireDate: '', customMessage: '续火 | 火花已续 [天数] 天',
-      reigniteMessage: '续火 | 重燃中 [重燃进度]',
-      expiringMessage: '续火 | 火花即将消失 [剩余天数]',
+      fireDays: 1, lastFireDate: '', customMessage: Config.MSG.custom,
+      reigniteMessage: Config.MSG.reignite,
+      expiringMessage: Config.MSG.expiring,
       autoRetryInterval: 10, enableCallback: false, callbackPort: 7788,
       initialDelay: 30, theme: 'dark', panelTop: null, panelLeft: null, panelRight: null,
       autoSendEnabled: true,
@@ -121,8 +126,12 @@
     load() {
       let sv = this.#s.get('userConfig', null);
       if (sv && (!sv.configVersion || sv.configVersion < Config.VERSION)) {
-        this.#l.info(`配置迁移: v${sv.configVersion || 0} → v${Config.VERSION}`);
+        const oldVersion = Number(sv.configVersion || 0);
+        this.#l.info(`配置迁移: v${oldVersion} → v${Config.VERSION}`);
         sv = { ...Config.DEF, ...sv, configVersion: Config.VERSION };
+        if (oldVersion < 5 || sv.customMessage === '续火 | 火花已续 [天数] 天') sv.customMessage = Config.MSG.custom;
+        if (oldVersion < 5 || sv.reigniteMessage === '续火 | 重燃中 [重燃进度]') sv.reigniteMessage = Config.MSG.reignite;
+        if (oldVersion < 5 || sv.expiringMessage === '续火 | 火花即将消失 [剩余天数]') sv.expiringMessage = Config.MSG.expiring;
         this.#s.set('userConfig', sv);
       }
       this.#d = sv ? { ...Config.DEF, ...sv } : { ...Config.DEF };
@@ -198,10 +207,15 @@
       el.dispatchEvent(new KeyboardEvent(type, { key, code: key === 'Enter' ? 'Enter' : '', keyCode: 13, which: 13, shiftKey: !!opts.shiftKey, bubbles: true, cancelable: true, composed: true }));
     }
 
-    /** P0: 发送消息 — 和 V1 一致的键盘事件 */
+    /** P0: 发送消息 — 页面事件 + 宿主真实 Enter，确保抖音真正触发 POST */
     enterToSend(editor) {
       editor.focus();
       ['keydown', 'keypress', 'keyup'].forEach(t => this.keyEvent(editor, t, 'Enter'));
+      try {
+        if (window.__dfhHost && typeof window.__dfhHost.emit === 'function') {
+          window.__dfhHost.emit('pressEnter', '{}');
+        }
+      } catch (_) { /* ignore */ }
     }
     shiftEnter(el) { ['keydown', 'keypress', 'keyup'].forEach(t => this.keyEvent(el, t, 'Enter', { shiftKey: true })); }
 
@@ -292,6 +306,7 @@
         input.dispatchEvent(new InputEvent('input', { bubbles: true, cancelable: true, data: ch, inputType: 'insertText' }));
         await Utils.sleep(30 + Math.random() * 40);
       }
+      input.dispatchEvent(new Event('change', { bubbles: true }));
     }
   }
 
@@ -325,39 +340,69 @@
     constructor(app) { this.#app = app; this.#dom = app.dom; this.#log = app.logger; }
 
     async search(username) {
+      for (let attempt = 0; attempt < 2; attempt++) {
+        const r = await this.#doSearch(username, attempt);
+        if (r.ok || r.permanent || attempt === 1) return r;
+        if (r.warmup) {
+          this.#log.info('首次搜索未找到入口，预热后重试');
+          await Utils.sleep(800);
+          continue;
+        }
+        return r;
+      }
+      return { ok: false, error: '未找到聊天按钮' };
+    }
+
+    async #doSearch(username, attempt) {
       this.#log.info(`搜索用户: ${username}`);
       try {
         const si = await this.#findSearchInput();
         if (!si) return { ok: false, error: '未找到搜索框' };
-        si.focus(); this.#dom.click(si); await Utils.sleep(50);
-        this.#dom.setReactVal(si, ''); await Utils.sleep(100);
+        si.focus(); this.#dom.click(si); await Utils.sleep(100);
+        this.#dom.setReactVal(si, ''); await Utils.sleep(200);
         await this.#dom.typeChars(si, username);
+        await Utils.sleep(150);
+        await this.#pressEnter(si);
         this.#log.info(`已输入: ${username}`);
 
-        // P1: 等待搜索结果出现（而非立即点击）
-        await Utils.sleep(500);
+        // P1: 轮询等待搜索结果出现（而非固定 sleep）
+        const item = await this.#waitForSearchResult(username, 3000);
 
-        // P1: 检测"未找到相关用户"等永久失败情况
-        const noResult = this.#checkNoUser();
-        if (noResult) {
+        // P1: 只有在没有任何匹配结果时才判定用户不存在
+        if (!item && this.#checkNoUser()) {
           this.#dom.setReactVal(si, '');
           return { ok: false, error: '用户不存在', permanent: true };
         }
 
-        const btn = await this.#findChatBtn(5000);
-        if (!btn) {
-          const item = this.#findSearchResult(username);
-          if (item) { this.#dom.click(item); }
-          else { this.#dom.setReactVal(si, ''); return { ok: false, error: '未找到聊天按钮' }; }
+        // 优先点击搜索结果里的「发消息」，找不到结果行时再兜底查找按钮
+        if (item) {
+          const itemBtn = this.#findButtonInResult(item);
+          if (itemBtn) {
+            this.#log.info('已点击「发消息」按钮');
+            itemBtn.focus(); await Utils.sleep(50); this.#dom.click(itemBtn);
+          } else {
+            this.#log.info('已点击搜索结果行');
+            this.#dom.click(item);
+          }
         } else {
-          btn.focus(); await Utils.sleep(50); this.#dom.click(btn);
+          const btn = await this.#findChatBtn(3000);
+          if (btn) {
+            this.#log.info('已点击聊天入口按钮');
+            btn.focus(); await Utils.sleep(50); this.#dom.click(btn);
+          } else {
+            const candidates = this.#dom.$$('[class*="SearchPanelitem"], [class*="search-result"], [class*="SearchResult"], [class*="item"], [class*="Item"]').filter(el => this.#isVisible(el));
+            const sample = candidates.slice(0, 5).map(el => String(el.className || el.tagName).slice(0, 80)).join(' | ');
+            this.#log.warn(`未匹配到搜索结果，可见候选 ${candidates.length} 个${sample ? '，类名: ' + sample : ''}`);
+            this.#dom.setReactVal(si, '');
+            return { ok: false, error: '未找到聊天按钮', warmup: attempt === 0 };
+          }
         }
 
         // P0: 等待编辑器真正出现，而非固定 sleep
         const editorReady = await this.#waitForChatReady(8000);
         if (!editorReady) {
           this.#log.warn('聊天窗口未就绪');
-          return { ok: false, error: '聊天窗口未打开' };
+          return { ok: false, error: '聊天窗口未打开', warmup: attempt === 0 };
         }
 
         // P0: 验证聊天对象
@@ -381,7 +426,7 @@
       }
       // 通用检测：搜索结果区域显示"未找到"或"无结果"
       const searchPanel = document.querySelector('[class*="SearchPanel"], [class*="search-panel"]');
-      if (searchPanel) {
+      if (searchPanel && searchPanel.offsetParent !== null) {
         const text = searchPanel.textContent || '';
         if (text.includes('未找到相关用户') || text.includes('无搜索结果') || text.includes('没有找到')) return true;
       }
@@ -394,7 +439,9 @@
         await Utils.waitFor(() => {
           const editor = document.querySelector('[data-slate-editor="true"][contenteditable="true"]') ||
                          document.querySelector('[contenteditable="true"][class*="editor"]') ||
-                         document.querySelector('[contenteditable="true"][class*="Editor"]');
+                         document.querySelector('[contenteditable="true"][class*="Editor"]') ||
+                         document.querySelector('[contenteditable="true"]') ||
+                         document.querySelector('[role="textbox"]');
           return editor && editor.offsetParent !== null ? editor : null;
         }, { timeout, interval: 300 });
         return true;
@@ -416,7 +463,7 @@
     /** P1: 规范化字符串 — 去空格、去@、转小写 */
     #norm(s) { return (s || '').replace(/[\s@\-_]/g, '').toLowerCase(); }
 
-    /** 多策略定位搜索框 */
+    /** 多策略定位可见搜索框，避免误选隐藏输入框 */
     async #findSearchInput() {
       const selectors = [
         'input.semi-input[placeholder="搜索"][type="text"]',
@@ -428,10 +475,51 @@
       ];
       for (const sel of selectors) {
         const el = await this.#dom.wait(sel, 2000);
-        if (el) return el;
+        if (this.#isVisible(el)) return el;
       }
       for (const inp of this.#dom.$$('input[type="text"]')) {
-        if (inp.offsetParent !== null && inp.placeholder) return inp;
+        if (this.#isVisible(inp) && inp.placeholder) return inp;
+      }
+      return null;
+    }
+
+    #isVisible(el) {
+      if (!el || el.offsetParent === null) return false;
+      const r = el.getBoundingClientRect();
+      return r.width > 0 && r.height > 0;
+    }
+
+    /** 触发真实 Enter：页面事件 + 宿主键盘事件双保险 */
+    async #pressEnter(el) {
+      try { el.focus(); } catch (_) {}
+      ['keydown', 'keypress', 'keyup'].forEach(t => this.#dom.keyEvent(el, t, 'Enter'));
+      try {
+        if (window.__dfhHost && typeof window.__dfhHost.emit === 'function') {
+          window.__dfhHost.emit('pressEnter', '{}');
+        }
+      } catch (_) { /* ignore */ }
+      this.#log.info('已触发搜索回车');
+      await Utils.sleep(350);
+    }
+
+    /** 轮询等待搜索结果出现 */
+    async #waitForSearchResult(username, timeout) {
+      const start = Date.now();
+      while (Date.now() - start < timeout) {
+        const item = this.#findSearchResult(username);
+        if (item) return item;
+        await Utils.sleep(150);
+      }
+      return null;
+    }
+
+    /** 在节点内查找「发消息 / 聊天」按钮 */
+    #findButtonInResult(item) {
+      if (!item) return null;
+      const nodes = item.querySelectorAll('button, [role="button"], [class*="btn"], [class*="button"], [class*="chat"], span');
+      for (const node of nodes) {
+        const text = (node.textContent || '').trim();
+        if (node.offsetParent !== null && (text === '发消息' || text === '聊天' || text.includes('发消息'))) return node;
       }
       return null;
     }
@@ -441,16 +529,21 @@
       const sels = [
         'div[class*="SearchPanelitemchat_btn"]',
         '[class*="chat_btn"]',
+        '[class*="chat-btn"]',
+        '[class*="chatButton"]',
         '[class*="SearchPanel"] [class*="btn"]',
         '[class*="search"] button',
+        'button',
+        '[role="button"]',
       ];
       const start = Date.now();
       while (Date.now() - start < timeout) {
         for (const sel of sels) {
           for (const btn of this.#dom.$$(sel)) {
-            if (btn.offsetParent !== null && (btn.textContent.includes('聊天') || btn.textContent.includes('发消息') || sel.includes('chat_btn'))) {
-              return btn;
-            }
+            if (btn.offsetParent === null) continue;
+            const text = btn.textContent || '';
+            const isChatSel = /chat/i.test(sel);
+            if (isChatSel || text.includes('聊天') || text.includes('发消息')) return btn;
           }
         }
         await Utils.sleep(200);
@@ -458,15 +551,52 @@
       return null;
     }
 
-    /** P0: 精确匹配搜索结果 */
+    /** P0: 精确匹配搜索结果，并向上找到包含「发消息」按钮的整行 */
     #findSearchResult(username) {
       const norm = this.#norm(username);
-      const items = this.#dom.$$('[class*="SearchPanelitem"], [class*="search-result"]');
-      for (const item of items) {
-        const text = this.#norm(item.textContent);
-        if (text === norm && item.offsetParent !== null) return item;
+      if (!norm) return null;
+      const isUsableRow = row => {
+        if (!row || row.offsetParent === null) return false;
+        if (row.closest('input, textarea, [contenteditable="true"]')) return false;
+        if (row.querySelector('input, textarea, [contenteditable="true"]')) return false;
+        return true;
+      };
+      const matched = row => {
+        const t = this.#norm(row.textContent);
+        return t === norm || t.includes(norm) || norm.includes(t);
+      };
+
+      // 优先精确搜索结果类名
+      for (const row of this.#dom.$$('[class*="SearchPanelitem"], [class*="search-result"], [class*="SearchResult"]')) {
+        if (!isUsableRow(row) || !matched(row)) continue;
+        const btn = this.#findButtonInResult(row);
+        if (btn) return row;
       }
-      return null;
+
+      // 兜底：从昵称节点向上找包含「发消息」的完整结果行
+      let best = null, bestScore = Infinity;
+      for (const el of this.#dom.$$('[class*="name"], [class*="title"], [class*="nickname"], span, p')) {
+        if (!this.#isVisible(el)) continue;
+        if (el.closest('input, textarea, [contenteditable="true"]')) continue;
+        const t = this.#norm(el.textContent);
+        if (!t) continue;
+        if (t !== norm && !t.includes(norm) && !norm.includes(t)) continue;
+        let row = el.closest('[class*="item"], [class*="Item"], [class*="result"], [class*="Result"], [class*="conversation"], [class*="Conversation"], li, [role="option"], [role="listitem"]');
+        if (!row) row = el.parentElement;
+        if (!isUsableRow(row)) continue;
+        let cur = row;
+        for (let i = 0; i < 6 && cur && cur !== document.body; i++) {
+          if (this.#findButtonInResult(cur)) { row = cur; break; }
+          cur = cur.parentElement;
+        }
+        if (!isUsableRow(row)) continue;
+        const a = row.closest('a[href]');
+        if (a && !/^(https?:|javascript:|#)/i.test(a.getAttribute('href') || '')) continue;
+        const hasChatBtn = !!this.#findButtonInResult(row);
+        const score = (hasChatBtn ? 0 : 1000) + (row.textContent || '').length;
+        if (score < bestScore) { best = row; bestScore = score; }
+      }
+      return best;
     }
   }
 
@@ -477,14 +607,41 @@
     #dom; #sel;
     constructor(app) { this.#dom = app.dom; this.#sel = app.selector; }
 
-    /** 读取当前聊天用户的火花状态（天数 / 重燃中） */
+    /** 读取当前聊天用户的火花状态（天数 / 重燃中 / 即将消失） */
     readFireDays() {
-      const rightPanel = this.#dom.$('.RightPanelHeadertitleContainer .commonStreaknormalText');
-      if (rightPanel) return this.#parseStreak(rightPanel.textContent);
-      const altEl = this.#dom.$('[class*="RightPanel"] .commonStreaknormalText') ||
-                     this.#dom.$('[class*="RightPanelHeadertitle"] [class*="streak"]');
-      if (altEl) return this.#parseStreak(altEl.textContent);
-      return { days: 0, reignite: null };
+      const sels = [
+        '.RightPanelHeadertitleContainer .commonStreaknormalText',
+        '[class*="RightPanel"] [class*="commonStreak"]',
+        '[class*="RightPanelHeadertitle"] [class*="streak"]',
+        '[class*="RightPanelHeadertitle"] [class*="fire"]',
+        '[class*="RightPanel"] [class*="Streak"]',
+        '[class*="right-panel"] [class*="streak"]',
+      ];
+      const texts = [];
+      for (const sel of sels) {
+        for (const el of this.#dom.$$(sel)) {
+          const push = v => { const t = String(v || '').trim(); if (t) texts.push(t); };
+          push(el.textContent);
+          push(el.getAttribute && el.getAttribute('title'));
+          push(el.getAttribute && el.getAttribute('aria-label'));
+        }
+      }
+      const header = this.#dom.$('.RightPanelHeadertitleContainer') ||
+                     this.#dom.$('[class*="RightPanelHeadertitle"]') ||
+                     this.#dom.$('[class*="RightPanel"] [class*="title"]');
+      if (header) texts.push(header.innerText || header.textContent || '');
+      if (!texts.length) return { days: 0, reignite: null, expiring: null };
+
+      // 重燃 / 即将消失优先，避免把 1/3 误判成 1 天
+      for (const text of texts) {
+        const r = this.#parseStreak(text);
+        if (r.reignite || r.expiring) return r;
+      }
+      for (const text of texts) {
+        const r = this.#parseStreak(text);
+        if (r.days > 0) return r;
+      }
+      return { days: 0, reignite: null, expiring: null };
     }
 
     /** 等待右侧面板更新为目标用户后再读取火花状态 */
@@ -492,7 +649,9 @@
       try {
         await Utils.waitFor(() => {
           const titleEl = this.#dom.$('.RightPanelHeadertitleContainer [class*="title"]') ||
-                          this.#dom.$('[class*="RightPanel"] [class*="name"]');
+                          this.#dom.$('[class*="RightPanelHeadertitle"] [class*="title"]') ||
+                          this.#dom.$('[class*="RightPanel"] [class*="name"]') ||
+                          this.#dom.$('[class*="RightPanel"] [class*="title"]');
           if (!titleEl) return false;
           const title = (titleEl.textContent || '').replace(/[\s@\-_]/g, '').toLowerCase();
           const target = (username || '').replace(/[\s@\-_]/g, '').toLowerCase();
@@ -505,19 +664,23 @@
     /** 解析火花状态：正常天数 / 重燃中 X/Y / X天后消失 */
     #parseStreak(text) {
       if (!text) return { days: 0, reignite: null, expiring: null };
-      const t = text.trim();
-      // 检测重燃状态：包含 "重燃" 关键字
-      const reigniteMatch = t.match(/重燃中\s*(\d+)\s*\/\s*(\d+)/);
+      const t = String(text).replace(/[\u00A0\u3000\s]+/g, ' ').trim();
+      const reigniteMatch = t.match(/重燃中?\s*(\d+)\s*\/\s*(\d+)/) ||
+                            t.match(/(\d+)\s*\/\s*(\d+)[^\d]{0,6}重燃/);
       if (reigniteMatch) {
         return { days: 0, reignite: { current: parseInt(reigniteMatch[1], 10), total: parseInt(reigniteMatch[2], 10) }, expiring: null };
       }
-      // 检测即将消失状态：包含 "天后消失"
-      const expiringMatch = t.match(/(\d+)\s*天后消失/);
+      const expiringMatch = t.match(/(\d+)\s*天后消失/) ||
+                            t.match(/还剩\s*(\d+)\s*天/) ||
+                            t.match(/剩余\s*(\d+)\s*天/);
       if (expiringMatch) {
         return { days: 0, reignite: null, expiring: { remaining: parseInt(expiringMatch[1], 10) } };
       }
-      // 正常天数
-      const days = parseInt(t, 10);
+      const daysMatch = t.match(/(\d+)\s*天/) ||
+                        t.match(/火花[^\d]{0,6}(\d+)/) ||
+                        t.match(/🔥\s*(\d+)/) ||
+                        t.match(/(\d+)/);
+      const days = daysMatch ? parseInt(daysMatch[1], 10) : 0;
       return { days: isNaN(days) ? 0 : days, reignite: null, expiring: null };
     }
 
@@ -578,17 +741,17 @@
       let msg;
       if (streak.reignite) {
         // 重燃状态：使用重燃消息模板
-        msg = (c.reigniteMessage || '续火 | 重燃中 [重燃进度]').replace(/^[\s\u3000\uFEFF\xA0]+/, '');
+        msg = (c.reigniteMessage || Config.MSG.reignite).replace(/^[\s\u3000\uFEFF\xA0]+/, '');
         msg = msg.replace(/\[重燃进度\]/g, `${streak.reignite.current}/${streak.reignite.total}`);
         msg = msg.replace(/\[重燃当前\]/g, String(streak.reignite.current));
         msg = msg.replace(/\[重燃总数\]/g, String(streak.reignite.total));
       } else if (streak.expiring) {
         // 即将消失状态：使用即将消失消息模板
-        msg = (c.expiringMessage || '续火 | 火花即将消失 [剩余天数]').replace(/^[\s\u3000\uFEFF\xA0]+/, '');
+        msg = (c.expiringMessage || Config.MSG.expiring).replace(/^[\s\u3000\uFEFF\xA0]+/, '');
         msg = msg.replace(/\[剩余天数\]/g, String(streak.expiring.remaining));
       } else {
         // 正常状态
-        msg = (c.customMessage || '续火 | 火花已续 [天数] 天').replace(/^[\s\u3000\uFEFF\xA0]+/, '');
+        msg = (c.customMessage || Config.MSG.custom).replace(/^[\s\u3000\uFEFF\xA0]+/, '');
       }
       msg = msg.replace(/\[天数\]/g, String(days));
       return msg;
@@ -786,9 +949,10 @@
   // ============================================================
   class Scheduler {
     #app; #cfg; #log;
-    #autoTmr = null; #cdTmr = null; #next = null; #ready = false;
+    #autoTmr = null; #cdTmr = null; #next = null; #ready = false; #lastFireDate = null;
     constructor(app) { this.#app = app; this.#cfg = app.config; this.#log = app.logger; }
     get nextTime() { return this.#next; }
+    get ready() { return this.#ready; }
     start() {
       const d = this.#cfg.data.initialDelay || 0;
       if (d > 0) { this.#log.info(`等待 ${d}s`); setTimeout(() => { this.#ready = true; this.#log.info('初始延迟结束'); this.#startAuto(); }, d * 1000); }
@@ -797,15 +961,19 @@
     }
     stop() { clearInterval(this.#autoTmr); clearInterval(this.#cdTmr); this.#autoTmr = this.#cdTmr = null; }
     refresh() { this.#next = this.#calcNext(); this.#startCD(this.#next); }
+    resetFire() { this.#lastFireDate = null; }
     check() { this.#check(); }
     #startAuto() { clearInterval(this.#autoTmr); this.#autoTmr = setInterval(() => this.#check(), 15000); this.#check(); }
     #check() {
       if (!this.#ready || this.#app.paused || !this.#app.autoSendEnabled || this.#app.fsm.state !== 'Idle') return;
       const t = Utils.today();
       if (this.#app.stats.date !== t) { this.#log.info('新的一天'); this.#app.resetDay(); }
-      if (this.#app.config.hasTargetUsers) { if (this.#app.parsedUsers.every(u => this.#app.stats.isSent(u) || this.#app.retry.failed(u))) { this.#app.checkDone(); return; } }
-      else if (this.#app.stats.count > 0) return;
-      if (this.#shouldSend()) { this.#log.info('发送时间到'); this.#app.startSend(); }
+      // 没有目标用户时不要启动发送，避免每 15 秒空跑
+      if (!this.#app.config.hasTargetUsers) return;
+      if (this.#app.parsedUsers.every(u => this.#app.stats.isSent(u) || this.#app.retry.failed(u))) { this.#app.checkDone(); return; }
+      // 同一天只触发一次，避免 15 秒轮询反复“发送时间到”
+      if (this.#lastFireDate === t) return;
+      if (this.#shouldSend()) { this.#lastFireDate = t; this.#log.info('发送时间到'); this.#app.startSend(); }
     }
     #shouldSend() { const c = this.#cfg.data; return c.sendTimeRandom ? this.#inRange(c.sendTimeRangeStart, c.sendTimeRangeEnd) : this.#past(c.sendTime); }
     #past(ts) { const { h, m, s } = Utils.tp(ts); const n = new Date(); return n.getHours() > h || (n.getHours() === h && (n.getMinutes() > m || (n.getMinutes() === m && n.getSeconds() >= s))); }
@@ -854,7 +1022,13 @@
       btn.className = enabled ? 'dfh-btn dfh-btn-b' : 'dfh-btn';
       const badge = document.getElementById('dfh-asbadge'); if (badge) badge.style.display = enabled ? 'none' : '';
     }
-    addLog(e) { const c = document.getElementById('dfh-lg'); if (!c) return; const d = document.createElement('div'); d.className = 'dfh-le'; d.innerHTML = `<span class="dfh-lt">${e.time}</span><span class="dfh-lm" style="color:${Logger.COLORS[e.level]||'#ff9f0a'}">${e.msg}</span>`; c.prepend(d); while (c.children.length > 30) c.removeChild(c.lastChild); }
+    addLog(e) {
+      const c = document.getElementById('dfh-lg'); if (!c) return;
+      const d = document.createElement('div'); d.className = 'dfh-le';
+      const t = document.createElement('span'); t.className = 'dfh-lt'; t.textContent = e.time || '';
+      const m = document.createElement('span'); m.className = 'dfh-lm'; m.style.color = Logger.COLORS[e.level] || '#ff9f0a'; m.textContent = e.msg || '';
+      d.append(t, m); c.prepend(d); while (c.children.length > 30) c.removeChild(c.lastChild);
+    }
     updateProg() { const all = this.#app.parsedUsers; const s = this.#app.stats.count; const t = all.length; this.setProgress(`${s} / ${t}`); this.setStatus(s >= t && t > 0 ? '已完成' : t > 0 ? `进行中` : '未发送', s >= t && t > 0 ? '#30d158' : '#ff453a'); }
     notify(text) { if (typeof GM_notification !== 'undefined') try { GM_notification({ title: '抖音续火助手', text, timeout: 3000 }); } catch (_) { GM_notification(text, '抖音续火助手'); } }
 
@@ -963,6 +1137,7 @@
   <div class="dfh-st">V4 · DouyinFireHelper</div>
 </div>
 <div class="dfh-sep"></div>
+<div id="dfh-update-slot"></div>
 <div class="dfh-grid dfh-g2" style="padding-top:12px">
   <div class="dfh-card"><div class="dfh-lbl">今日状态</div><div id="dfh-st" class="dfh-val" style="color:#30d158">未发送</div></div>
   <div class="dfh-card"><div class="dfh-lbl">用户状态</div><div id="dfh-ust" class="dfh-val" style="color:#8e8e93">未启用</div></div>
@@ -1072,9 +1247,9 @@
 <div style="display:flex;flex:1;overflow:hidden"><div class="dfh-nav"><div class="dfh-ni ac" data-tab="basic">📅 基本</div><div class="dfh-ni" data-tab="msg">💬 消息</div><div class="dfh-ni" data-tab="usr">👥 用户</div><div class="dfh-ni" data-tab="adv">⚡ 高级</div></div>
 <div class="dfh-ov-body" style="flex:1">
 <div class="dfh-tab" data-tab="basic"><div class="dfh-sec"><h4>🕒 发送时间</h4><label class="dfh-chk"><input type="checkbox" id="dfh-x-tr" ${c.sendTimeRandom?'checked':''}> 随机时间</label><div id="dfh-x-ft" style="${c.sendTimeRandom?'display:none':''}"><label class="dfh-lab">时间 (HH:mm:ss)</label><input class="dfh-inp" id="dfh-x-t" value="${c.sendTime}"></div><div id="dfh-x-rt" style="${c.sendTimeRandom?'':'display:none'}"><div style="display:grid;grid-template-columns:1fr 1fr;gap:10px"><div><label class="dfh-lab">开始</label><input class="dfh-inp" id="dfh-x-ts" value="${c.sendTimeRangeStart}"></div><div><label class="dfh-lab">结束</label><input class="dfh-inp" id="dfh-x-te" value="${c.sendTimeRangeEnd}"></div></div></div></div><div class="dfh-sec"><h4>⏱ 启动</h4><label class="dfh-lab">加载等待秒数</label><input class="dfh-inp" type="number" id="dfh-x-dl" min="0" max="300" value="${c.initialDelay}"></div><div class="dfh-sec"><h4>🔄 重试</h4><label class="dfh-lab">每用户最大重试</label><input class="dfh-inp" type="number" id="dfh-x-rc" min="1" max="20" value="${c.maxRetryCount}"></div><div class="dfh-sec"><h4>🔗 后端回调</h4><label class="dfh-chk"><input type="checkbox" id="dfh-x-cb" ${c.enableCallback?'checked':''}> 启用</label><label class="dfh-lab">端口</label><input class="dfh-inp" type="number" id="dfh-x-cp" value="${c.callbackPort}"></div></div>
-<div class="dfh-tab" data-tab="msg" style="display:none"><div class="dfh-sec"><h4>📝 自定义消息</h4><textarea class="dfh-inp dfh-ta" id="dfh-x-msg" rows="4" placeholder="输入自定义消息内容">${c.customMessage || '续火 | 火花已续 [天数] 天'}</textarea><div style="color:var(--dfh-t3);font-size:11px;margin-top:8px;line-height:1.6"><b>可用占位符：</b><br><code style="background:var(--dfh-sf2);padding:2px 6px;border-radius:4px">[天数]</code> — 火花持续天数（按用户自动匹配）</div></div><div class="dfh-sec"><h4>🔥 重燃好友消息</h4><textarea class="dfh-inp dfh-ta" id="dfh-x-rmsg" rows="3" placeholder="重燃状态下的自定义消息">${c.reigniteMessage || '续火 | 重燃中 [重燃进度]'}</textarea><div style="color:var(--dfh-t3);font-size:11px;margin-top:8px;line-height:1.6"><b>可用占位符：</b><br><code style="background:var(--dfh-sf2);padding:2px 6px;border-radius:4px">[重燃进度]</code> — 重燃进度（如 1/3）<br><code style="background:var(--dfh-sf2);padding:2px 6px;border-radius:4px">[重燃当前]</code> — 当前次数<br><code style="background:var(--dfh-sf2);padding:2px 6px;border-radius:4px">[重燃总数]</code> — 总次数<br><code style="background:var(--dfh-sf2);padding:2px 6px;border-radius:4px">[天数]</code> — 火花天数</div></div><div class="dfh-sec"><h4>⚠️ 火花即将消失消息</h4><textarea class="dfh-inp dfh-ta" id="dfh-x-emsg" rows="3" placeholder="火花即将消失时的自定义消息">${c.expiringMessage || '续火 | 火花即将消失 [剩余天数]'}</textarea><div style="color:var(--dfh-t3);font-size:11px;margin-top:8px;line-height:1.6"><b>可用占位符：</b><br><code style="background:var(--dfh-sf2);padding:2px 6px;border-radius:4px">[剩余天数]</code> — 火花剩余天数<br><code style="background:var(--dfh-sf2);padding:2px 6px;border-radius:4px">[天数]</code> — 火花天数</div></div></div>
+<div class="dfh-tab" data-tab="msg" style="display:none"><div class="dfh-sec"><h4>📝 自定义消息</h4><textarea class="dfh-inp dfh-ta" id="dfh-x-msg" rows="4" placeholder="输入自定义消息内容">${c.customMessage || Config.MSG.custom}</textarea><div style="color:var(--dfh-t3);font-size:11px;margin-top:8px;line-height:1.6"><b>可用占位符：</b><br><code style="background:var(--dfh-sf2);padding:2px 6px;border-radius:4px">[天数]</code> — 火花持续天数（按用户自动匹配）</div></div><div class="dfh-sec"><h4>🔥 重燃好友消息</h4><textarea class="dfh-inp dfh-ta" id="dfh-x-rmsg" rows="3" placeholder="重燃状态下的自定义消息">${c.reigniteMessage || Config.MSG.reignite}</textarea><div style="color:var(--dfh-t3);font-size:11px;margin-top:8px;line-height:1.6"><b>可用占位符：</b><br><code style="background:var(--dfh-sf2);padding:2px 6px;border-radius:4px">[重燃进度]</code> — 重燃进度（如 1/3）<br><code style="background:var(--dfh-sf2);padding:2px 6px;border-radius:4px">[重燃当前]</code> — 当前次数<br><code style="background:var(--dfh-sf2);padding:2px 6px;border-radius:4px">[重燃总数]</code> — 总次数<br><code style="background:var(--dfh-sf2);padding:2px 6px;border-radius:4px">[天数]</code> — 火花天数</div></div><div class="dfh-sec"><h4>⚠️ 火花即将消失消息</h4><textarea class="dfh-inp dfh-ta" id="dfh-x-emsg" rows="3" placeholder="火花即将消失时的自定义消息">${c.expiringMessage || Config.MSG.expiring}</textarea><div style="color:var(--dfh-t3);font-size:11px;margin-top:8px;line-height:1.6"><b>可用占位符：</b><br><code style="background:var(--dfh-sf2);padding:2px 6px;border-radius:4px">[剩余天数]</code> — 火花剩余天数<br><code style="background:var(--dfh-sf2);padding:2px 6px;border-radius:4px">[天数]</code> — 火花天数</div></div></div>
 <div class="dfh-tab" data-tab="usr" style="display:none"><div class="dfh-sec"><h4>👥 目标用户</h4><label class="dfh-lab">用户名 (一行一个)</label><textarea class="dfh-inp dfh-ta" id="dfh-x-usr" rows="6" placeholder="每行一个用户名">${c.targetUsernames}</textarea><div style="margin-top:12px"><label class="dfh-lab">发送模式</label><div style="display:flex;gap:16px"><label class="dfh-chk"><input type="radio" name="dfh-mm" value="sequential" ${c.multiUserMode==='sequential'?'checked':''}> 顺序</label><label class="dfh-chk"><input type="radio" name="dfh-mm" value="random" ${c.multiUserMode==='random'?'checked':''}> 随机</label></div></div></div></div>
-<div class="dfh-tab" data-tab="adv" style="display:none"><div class="dfh-sec"><h4>⚡ 性能</h4><div style="display:grid;grid-template-columns:1fr 1fr;gap:10px"><div><label class="dfh-lab">搜索超时(ms)</label><input class="dfh-inp" type="number" id="dfh-x-sto" value="${c.userSearchTimeout}"></div><div><label class="dfh-lab">最大日志数</label><input class="dfh-inp" type="number" id="dfh-x-ml" value="${c.maxHistoryLogs}"></div></div></div><div class="dfh-sec"><h4>⚠️ 危险操作</h4><button id="dfh-rstall" class="dfh-btn dfh-btn-r" style="width:100%;padding:10px">🔧 重置所有配置</button><div style="color:var(--dfh-t3);font-size:11px;margin-top:8px">重置后将清除所有设置并刷新页面</div></div></div>
+<div class="dfh-tab" data-tab="adv" style="display:none"><div class="dfh-sec"><h4>⚡ 性能</h4><div style="display:grid;grid-template-columns:1fr 1fr;gap:10px"><div><label class="dfh-lab">搜索超时(ms)</label><input class="dfh-inp" type="number" id="dfh-x-sto" value="${c.userSearchTimeout}"></div><div><label class="dfh-lab">最大日志数</label><input class="dfh-inp" type="number" id="dfh-x-ml" value="${c.maxHistoryLogs}"></div></div></div><div class="dfh-sec"><h4>🔄 更新</h4><div style="display:flex;gap:8px;align-items:center"><button class="dfh-btn dfh-btn-s" id="dfh-upd-chk" style="flex:1">检查更新</button></div><div id="dfh-upd-msg" style="color:var(--dfh-t3);font-size:11px;margin-top:8px;line-height:1.5">仅读取公开的版本清单文件，不上传任何本地数据、不携带 Cookie</div></div><div class="dfh-sec"><h4>⚠️ 危险操作</h4><button id="dfh-rstall" class="dfh-btn dfh-btn-r" style="width:100%;padding:10px">🔧 重置所有配置</button><div style="color:var(--dfh-t3);font-size:11px;margin-top:8px">重置后将清除所有设置并刷新页面</div></div></div>
 </div></div>
 <div class="dfh-ov-foot"><button id="dfh-save" class="dfh-btn dfh-btn-b" style="width:100%;padding:10px;font-size:13px">💾 保存设置</button></div>`;
       document.body.appendChild(p);
@@ -1094,6 +1269,16 @@
         this.#app.parseUsers(); this.#app.scheduler.refresh(); p.remove(); this.#log.success('设置已保存');
       };
       p.querySelector('#dfh-rstall').onclick = () => { if (confirm('确定重置所有配置？\n\n这将清除所有设置并刷新页面。')) { this.#app.storage.clear(); location.reload(); } };
+      const updBtn = p.querySelector('#dfh-upd-chk');
+      if (updBtn) updBtn.onclick = async () => {
+        const msg = p.querySelector('#dfh-upd-msg');
+        updBtn.disabled = true;
+        if (msg) { msg.style.color = 'var(--dfh-t3)'; msg.textContent = '检查中…'; }
+        const r = await UpdateService.manualCheck();
+        updBtn.disabled = false;
+        if (msg) { msg.style.color = r.color; msg.textContent = r.text; }
+        if (r.ok && r.isNewer) UpdateService.showBanner(r);
+      };
     }
 
     #history() {
@@ -1103,7 +1288,7 @@
       p.style.cssText = 'top:50%;left:50%;width:580px;height:480px;transform:translate(-50%,-50%)';
       p.innerHTML = `
 <div class="dfh-ov-h" data-drag="1"><div class="dfh-traffic" style="margin:0"><div class="dfh-dot dfh-dot-r" data-close="1"></div></div><span class="dfh-ov-t">历史日志 <span style="color:var(--dfh-t3);font-weight:400">(${logs.length})</span></span><button class="dfh-ov-close" data-close="1">×</button></div>
-<div class="dfh-ov-body">${logs.length === 0 ? '<div style="text-align:center;color:var(--dfh-t3);padding:60px"><div style="font-size:32px;margin-bottom:10px">📝</div>暂无日志</div>' : logs.map(l => `<div style="padding:7px 0;border-bottom:0.5px solid var(--dfh-bd)"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:2px"><span style="font-size:10px;color:var(--dfh-t3)">${new Date(l.ts).toLocaleString()}</span><span style="padding:2px 7px;border-radius:8px;font-size:9px;font-weight:600;background:${l.level==='SUCCESS'?'rgba(48,209,88,0.12)':l.level==='ERROR'?'rgba(255,69,58,0.12)':'rgba(255,159,10,0.12)'};color:${Logger.COLORS[l.level]||'#ff9f0a'}">${l.level}</span></div><div style="font-size:12px;color:var(--dfh-t1);line-height:1.4">${l.msg}</div></div>`).join('')}</div>
+<div class="dfh-ov-body">${logs.length === 0 ? '<div style="text-align:center;color:var(--dfh-t3);padding:60px"><div style="font-size:32px;margin-bottom:10px">📝</div>暂无日志</div>' : logs.map(l => `<div style="padding:7px 0;border-bottom:0.5px solid var(--dfh-bd)"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:2px"><span style="font-size:10px;color:var(--dfh-t3)">${new Date(l.ts).toLocaleString()}</span><span style="padding:2px 7px;border-radius:8px;font-size:9px;font-weight:600;background:${l.level==='SUCCESS'?'rgba(48,209,88,0.12)':l.level==='ERROR'?'rgba(255,69,58,0.12)':'rgba(255,159,10,0.12)'};color:${Logger.COLORS[l.level]||'#ff9f0a'}">${Utils.esc(String(l.level || ''))}</span></div><div style="font-size:12px;color:var(--dfh-t1);line-height:1.4">${Utils.esc(String(l.msg || ''))}</div></div>`).join('')}</div>
 <div class="dfh-ov-foot" style="display:grid;grid-template-columns:1fr 1fr;gap:8px"><button class="dfh-btn dfh-btn-g" id="dfh-hexp">📤 导出</button><button class="dfh-btn dfh-btn-r" id="dfh-hclr">🗑 清空</button></div>`;
       document.body.appendChild(p);
       p.querySelectorAll('[data-close]').forEach(el => el.onclick = () => p.remove());
@@ -1199,7 +1384,7 @@
     bus = new EventBus(); storage = new Storage(); logger; config; selector = new Selector(); dom;
     fsm; scheduler; searchService; chatService; messageService; senderService;
     retry; callbackService; stats; hist; ui;
-    #fireMap = {}; #streakMap = new Map(); #parsed = []; #chatU = []; #paused = false; #doneNotified = false; #running = false; #randomQueue = []; #autoSendEnabled = true;
+    #fireMap = {}; #streakMap = new Map(); #parsed = []; #chatU = []; #paused = false; #doneNotified = false; #running = false; #starting = false; #randomQueue = []; #autoSendEnabled = true;
 
     constructor() {
       this.logger = new Logger(this.bus);
@@ -1237,6 +1422,7 @@
     get autoSendEnabled() { return this.#autoSendEnabled; }
 
     init() {
+      this.#blockExternalLinks();
       this.#events(); this.#interceptAPI(); this.ui.create(); this.#menu();
       if (this.stats.date !== Utils.today()) this.resetDay();
       this.ui.setPauseBtn(this.#paused);
@@ -1246,6 +1432,42 @@
       this.ui.updateProg();
       this.scheduler.start();
       this.logger.success('续火花助手 V4 已启动');
+    }
+
+    /** 阻止页面打开 bitbrowser 等自定义协议链接 */
+    #blockExternalLinks() {
+      const self = this;
+      const bad = href => /^[a-z][a-z0-9+.-]*:/i.test(String(href || '')) && !/^(https?:|javascript:|mailto:|data:|blob:|about:|file:|#)/i.test(String(href));
+      const guard = (e, href) => {
+        if (!bad(href)) return;
+        e.preventDefault();
+        e.stopPropagation();
+        self.logger.warn(`已拦截外部链接: ${href}`);
+      };
+      const onEvent = e => {
+        const el = e.target && e.target.closest ? e.target.closest('a[href], [data-href], [data-url], [data-link]') : null;
+        if (!el) return;
+        const href = el.getAttribute('href') || el.getAttribute('data-href') || el.getAttribute('data-url') || el.getAttribute('data-link');
+        guard(e, href);
+      };
+      document.addEventListener('click', onEvent, true);
+      document.addEventListener('auxclick', onEvent, true);
+      document.addEventListener('submit', e => {
+        const form = e.target;
+        if (form && form.getAttribute) guard(e, form.getAttribute('action') || '');
+      }, true);
+      const origOpen = window.open;
+      window.open = function (url) {
+        if (bad(url)) { self.logger.warn(`已拦截外部链接: ${url}`); return null; }
+        return origOpen.apply(this, arguments);
+      };
+      try {
+        const loc = window.location;
+        const origAssign = loc.assign.bind(loc);
+        const origReplace = loc.replace.bind(loc);
+        loc.assign = function (url) { if (bad(url)) { self.logger.warn(`已拦截外部链接: ${url}`); return; } return origAssign(url); };
+        loc.replace = function (url) { if (bad(url)) { self.logger.warn(`已拦截外部链接: ${url}`); return; } return origReplace(url); };
+      } catch (_) { /* ignore */ }
     }
 
     #events() {
@@ -1273,19 +1495,20 @@
     }
 
     #interceptAPI() {
-      const T = '/aweme/v1/creator/im/user_detail/';
+      const PATHS = ['/aweme/v1/creator/im/user_detail/', '/aweme/v1/im/user_detail/'];
+      const isTarget = u => PATHS.some(p => String(u || '').includes(p));
       const origOpen = XMLHttpRequest.prototype.open, origSend = XMLHttpRequest.prototype.send;
       const self = this;
       XMLHttpRequest.prototype.open = function(m, u) { this._dfhUrl = u; return origOpen.apply(this, arguments); };
       XMLHttpRequest.prototype.send = function() {
-        if (this._dfhUrl?.includes(T)) this.addEventListener('load', function() { try { const d = JSON.parse(this.responseText); if (d?.user_list) self.#procAPI(d.user_list); } catch (_) {} });
+        if (isTarget(this._dfhUrl)) this.addEventListener('load', function() { try { const d = JSON.parse(this.responseText); if (d?.user_list) self.#procAPI(d.user_list); } catch (_) {} });
         return origSend.apply(this, arguments);
       };
       const origFetch = window.fetch;
       window.fetch = function(input, init) {
         const url = typeof input === 'string' ? input : input?.url || '';
         const r = origFetch.apply(this, arguments);
-        if (url.includes(T)) r.then(res => res.clone().json().then(d => { if (d?.user_list) self.#procAPI(d.user_list); }).catch(() => {})).catch(() => {});
+        if (isTarget(url)) r.then(res => res.clone().json().then(d => { if (d?.user_list) self.#procAPI(d.user_list); }).catch(() => {})).catch(() => {});
         return r;
       };
     }
@@ -1293,7 +1516,10 @@
     #procAPI(list) {
       if (!Array.isArray(list)) return;
       let n = 0;
-      for (const item of list) { if (item.user_id && item.user?.nickname && !this.#chatU.includes(item.user.nickname)) { this.#chatU.push(item.user.nickname); n++; } }
+      for (const item of list) {
+        const name = (item.user && item.user.nickname) || item.nickname || (item.user && item.user.name) || (typeof item.user === 'string' ? item.user : '');
+        if (name && !this.#chatU.includes(name)) { this.#chatU.push(name); n++; }
+      }
       if (n) this.logger.info(`API用户 ${this.#chatU.length} 人`);
     }
 
@@ -1303,7 +1529,14 @@
       // P2: 随机模式 - 生成随机队列
       this.#shuffleQueue();
     }
-    #shuffleQueue() { this.#randomQueue = [...this.#parsed].sort(() => Math.random() - 0.5); }
+    #shuffleQueue() {
+      const arr = [...this.#parsed];
+      for (let i = arr.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [arr[i], arr[j]] = [arr[j], arr[i]];
+      }
+      this.#randomQueue = arr;
+    }
     getNext() {
       const unsent = this.#parsed.filter(u => !this.stats.isSent(u) && !this.retry.failed(u));
       if (!unsent.length) return null;
@@ -1327,6 +1560,7 @@
       // 只有当识别到有效天数时才更新用户天数记录
       if (streak.days > 0) {
         this.setUserFireDays(u, streak.days);
+        this.ui.setFireDays(this.getMaxFireDays());
       }
     }
     /** P2: 获取最大火花天数（用于UI显示） */
@@ -1336,8 +1570,8 @@
       return Math.max(...days);
     }
     #updFire() {
-      // 面板显示手动设置的默认天数
-      this.ui.setFireDays(this.config.data.fireDays);
+      // 面板优先显示已识别到的最大火花天数，未识别时回退到默认天数
+      this.ui.setFireDays(this.getMaxFireDays());
     }
 
     togglePause() {
@@ -1350,15 +1584,50 @@
       this.logger.info(this.#autoSendEnabled ? '定时发送已开启' : '定时发送已关闭');
     }
 
-    startSend() {
-      if (this.#paused) { this.logger.warn('已暂停'); return; }
-      if (this.#running) { this.logger.warn('进行中'); return; }
-      if (this.fsm.state !== 'Idle') { this.logger.warn('进行中'); return; }
-      if (this.config.hasTargetUsers) { if (!this.#parsed.filter(u => !this.stats.isSent(u) && !this.retry.failed(u)).length) { this.logger.info('全部已发送'); this.#checkDone(); return; } }
-      else if (this.stats.count > 0) return;
-      this.logger.info('开始发送...');
-      if (this.fsm.can('SearchingUser')) this.fsm.go('SearchingUser');
-      this.#next();
+    async startSend() {
+      if (this.#starting || this.#running) { this.logger.warn('进行中'); return; }
+      if (this.#paused) {
+        this.#paused = false;
+        this.storage.set('isPaused', false);
+        this.ui.setPauseBtn(false);
+        const badge = document.getElementById('dfh-pbadge'); if (badge) badge.style.display = 'none';
+        this.logger.info('已暂停，自动恢复并发送');
+      }
+      this.#starting = true;
+      try {
+        // 手动发送也要等页面初始化完成，避免第一个用户因页面未就绪而失败
+        if (this.scheduler && !this.scheduler.ready) {
+          this.logger.info('等待页面初始化完成…');
+          try {
+            await Utils.waitFor(() => this.scheduler.ready, {
+              timeout: (this.config.data.initialDelay || 30) * 1000 + 15000,
+              interval: 300,
+            });
+          } catch (_) { this.logger.warn('初始化等待超时，继续执行'); }
+        }
+        if (this.fsm.state !== 'Idle') { this.logger.warn('进行中'); return; }
+        if (!this.config.hasTargetUsers) { this.logger.warn('请先选择目标用户'); return; }
+        this.#doneNotified = false;
+        let unsent = this.#parsed.filter(u => !this.stats.isSent(u) && !this.retry.failed(u));
+        if (!unsent.length) {
+          const failed = this.#parsed.filter(u => this.retry.failed(u));
+          if (failed.length) {
+            this.retry.reset();
+            this.logger.info(`已重置 ${failed.length} 个失败用户，重新发送`);
+            unsent = this.#parsed.filter(u => !this.stats.isSent(u));
+          } else {
+            this.logger.info('全部已发送');
+            this.#checkDone();
+            return;
+          }
+        }
+        if (!unsent.length) { this.logger.info('无待发送用户'); this.#checkDone(); return; }
+        this.logger.info('开始发送...');
+        if (this.fsm.can('SearchingUser')) this.fsm.go('SearchingUser');
+        this.#next();
+      } finally {
+        this.#starting = false;
+      }
     }
 
     async #next() {
@@ -1416,6 +1685,7 @@
     checkDone() { this.#checkDone(); }
     resetDay() {
       this.stats.reset(); this.retry.reset(); this.messageService.resetDay(); this.#doneNotified = false;
+      if (this.scheduler && this.scheduler.resetFire) this.scheduler.resetFire();
       // 新的一天自动恢复
       if (this.#paused) {
         this.#paused = false;
@@ -1434,6 +1704,315 @@
   }
 
   // ============================================================
+  // §10  UpdateService — 版本自检（旁路功能：失败静默，绝不弹错误框）
+  //    算法唯一实现在 core/update-check.js，由 scripts/build-version.mjs 内联到下方标记区。
+  // ============================================================
+  /* <<<DFH_UPDATE_CORE>>> */
+// ============================================================
+// 更新检查核心（唯一算法实现）
+// 双模式：Node require 取到 module.exports；浏览器取到全局 DFHUpdateCore。
+// 本文件会被 scripts/build-version.mjs 原样内联进 猴管/DouyinFireHelper.user.js，
+// 因此必须零依赖、零顶层副作用、不能用 import/export。
+//
+// 契约：
+//  - 三个源并行竞速，单源超时 2500ms，先到且合法者胜出，其余 abort；
+//  - 全失败返回 { ok:false }，不抛异常、不弹窗；
+//  - 版本比较是 SemVer 数值比较，忽略 v 前缀。
+// ============================================================
+(function (root, factory) {
+  'use strict';
+  var api = factory();
+  // 双通道：Node 走 require，浏览器/沙箱走全局；两边都挂，避免宿主同时提供 module 时丢引用
+  if (root) root.DFHUpdateCore = api;
+  if (typeof module === 'object' && module && module.exports) module.exports = api;
+})(typeof globalThis !== 'undefined' ? globalThis : this, function () {
+  'use strict';
+
+  /** 单源超时（毫秒），冻结值 */
+  var TIMEOUT_MS = 2500;
+
+  /** 更新源数组：顺序即优先级展示顺序，但请求是并行的 */
+  var FEEDS = [
+    {
+      name: 'jsdelivr-gcore',
+      url: 'https://gcore.jsdelivr.net/gh/zk26/Douyin_FireHelper@main/update/latest.json'
+    },
+    {
+      name: 'jsdelivr-testingcf',
+      url: 'https://testingcf.jsdelivr.net/gh/zk26/Douyin_FireHelper@main/update/latest.json'
+    },
+    {
+      name: 'jsdmirror',
+      url: 'https://cdn.jsdmirror.com/gh/zk26/Douyin_FireHelper@main/update/latest.json'
+    }
+  ];
+
+  /** 解析 SemVer（忽略 v 前缀与 -prerelease / +build 后缀），失败返回 null */
+  function parseSemver(input) {
+    if (typeof input !== 'string') return null;
+    var s = input.trim().replace(/^[vV]/, '');
+    var core = s.split(/[-+]/, 1)[0];
+    var m = /^(\d+)\.(\d+)\.(\d+)$/.exec(core);
+    if (!m) return null;
+    return { major: +m[1], minor: +m[2], patch: +m[3] };
+  }
+
+  /** SemVer 数值比较：a>b 返回 1，a<b 返回 -1，相等返回 0；非法版本返回 null */
+  function compareSemver(a, b) {
+    var x = parseSemver(a), y = parseSemver(b);
+    if (!x || !y) return null;
+    if (x.major !== y.major) return x.major > y.major ? 1 : -1;
+    if (x.minor !== y.minor) return x.minor > y.minor ? 1 : -1;
+    if (x.patch !== y.patch) return x.patch > y.patch ? 1 : -1;
+    return 0;
+  }
+
+  /** 远端清单是否可信：version 合法 + 至少给出一个可用的安装地址 */
+  function isValidLatest(obj) {
+    if (!obj || typeof obj !== 'object') return false;
+    if (!parseSemver(obj.version)) return false;
+    var us = obj.userscript;
+    if (!us || typeof us !== 'object') return false;
+    var install = us.install;
+    if (typeof install !== 'string' || !/^https?:\/\//.test(install)) return false;
+    return true;
+  }
+
+  /**
+   * 多源并行竞速。
+   * @param {object} opts
+   * @param {Array}  opts.feeds      源列表（默认 FEEDS）
+   * @param {Function} opts.request  (url, timeoutMs, cb) => { abort() }；cb 只应被调用一次，
+   *                                 参数为 { ok:boolean, json?:object }
+   * @param {number} [opts.timeoutMs]
+   * @param {number} [opts.now]
+   * @returns {Promise<{ok:boolean, latest?:object, source?:string, url?:string,
+   *                    at?:number, elapsed:number, errors?:Array}>}
+   */
+  function raceLatest(opts) {
+    var options = opts || {};
+    var feeds = options.feeds || FEEDS;
+    var request = options.request;
+    var timeoutMs = options.timeoutMs || TIMEOUT_MS;
+    var clock = options.now || function () { return Date.now(); };
+    var startedAt = clock();
+
+    return new Promise(function (resolve) {
+      var settled = false;
+      var failures = 0;
+      var errors = [];
+      var aborters = [];
+
+      function finish(payload) {
+        if (settled) return;
+        settled = true;
+        // 胜出即终止其余请求，避免幽灵回调
+        for (var i = 0; i < aborters.length; i++) {
+          try { aborters[i](); } catch (_) { /* 忽略 abort 异常 */ }
+        }
+        payload.elapsed = clock() - startedAt;
+        resolve(payload);
+      }
+
+      if (typeof request !== 'function' || !feeds.length) {
+        finish({ ok: false, errors: [], elapsed: 0 });
+        return;
+      }
+
+      // 关键：所有请求在同一个同步块内全部发起，绝不串行等待
+      feeds.forEach(function (feed) {
+        var handled = false;
+        function done(res) {
+          if (handled) return;
+          handled = true;
+          if (settled) return;
+          if (res && res.ok && isValidLatest(res.json)) {
+            finish({
+              ok: true,
+              latest: res.json,
+              source: feed.name,
+              url: feed.url,
+              at: clock()
+            });
+            return;
+          }
+          errors.push({ source: feed.name, reason: res && res.reason ? res.reason : 'invalid' });
+          failures++;
+          if (failures >= feeds.length) finish({ ok: false, errors: errors });
+        }
+        var handle;
+        try {
+          handle = request(feed.url, timeoutMs, done);
+        } catch (err) {
+          done({ ok: false, reason: 'throw' });
+          return;
+        }
+        if (handle && typeof handle.abort === 'function') aborters.push(handle.abort);
+      });
+    });
+  }
+
+  /**
+   * 判断是否该做当天的自动检查（不同步触发定时器，只比日期字符串）。
+   * @param {string} lastDate 上次自动检查的日期，形如 2026-12-07
+   * @param {string} today    今天日期
+   */
+  function shouldCheckToday(lastDate, today) {
+    if (!today) return false;
+    if (!lastDate) return true;
+    return lastDate !== today;
+  }
+
+  /** 远端版本是否比本地新（本地非法时不下结论） */
+  function isNewer(remote, local) {
+    var cmp = compareSemver(remote, local);
+    return cmp === null ? false : cmp > 0;
+  }
+
+  return {
+    TIMEOUT_MS: TIMEOUT_MS,
+    FEEDS: FEEDS,
+    parseSemver: parseSemver,
+    compareSemver: compareSemver,
+    isValidLatest: isValidLatest,
+    raceLatest: raceLatest,
+    shouldCheckToday: shouldCheckToday,
+    isNewer: isNewer
+  };
+});
+/* <<<END_DFH_UPDATE_CORE>>> */
+
+  const UpdateService = (() => {
+    const KEY_AUTO = 'dfhUpdateAutoDate';
+    const KEY_CACHE = 'lastUpdateCheck';
+    const KEY_SKIP = 'dfhUpdateSkipVersion';
+    const C = (typeof DFHUpdateCore !== 'undefined' && DFHUpdateCore) ? DFHUpdateCore : null;
+
+    let busy = false;
+
+    const gv = (k, d) => { try { return GM_getValue(k, d); } catch (_) { return d; } };
+    const sv = (k, v) => { try { GM_setValue(k, v); } catch (_) { /* 无 GM 环境 */ } };
+
+    /** 本地版本只认元数据里的 @version，不再维护第二份常量 */
+    function localVersion() {
+      try {
+        if (typeof GM_info !== 'undefined' && GM_info && GM_info.script && GM_info.script.version) {
+          return String(GM_info.script.version);
+        }
+      } catch (_) { /* 忽略 */ }
+      return '';
+    }
+
+    /** GM_xmlhttpRequest 适配器：返回 { abort }，竞速胜出后用于取消其余请求 */
+    function gmRequest(url, timeoutMs, cb) {
+      let settled = false;
+      const handle = GM_xmlhttpRequest({
+        method: 'GET',
+        url,
+        timeout: timeoutMs,
+        nocache: true,
+        onload: res => {
+          if (settled) return; settled = true;
+          let json = null, reason = '';
+          if (res.status !== 200) reason = 'status:' + res.status;
+          else {
+            try { json = JSON.parse(res.responseText); }
+            catch (_) { reason = 'parse'; }
+          }
+          cb({ ok: res.status === 200 && !!json, json, reason });
+        },
+        onerror: () => { if (settled) return; settled = true; cb({ ok: false, reason: 'error' }); },
+        ontimeout: () => { if (settled) return; settled = true; cb({ ok: false, reason: 'timeout' }); },
+        onabort: () => { if (settled) return; settled = true; cb({ ok: false, reason: 'abort' }); }
+      });
+      return {
+        abort() {
+          if (settled) return; settled = true;
+          try { if (handle && typeof handle.abort === 'function') handle.abort(); } catch (_) { /* 忽略 */ }
+        }
+      };
+    }
+
+    /** 执行一次竞速检查；全源失败时静默回落到上次成功的缓存 */
+    async function check() {
+      if (!C) return { ok: false, reason: 'no-core' };
+      const local = localVersion();
+      if (!local) return { ok: false, reason: 'no-version' };
+      if (busy) return { ok: false, reason: 'busy' };
+      busy = true;
+      try {
+        const r = await C.raceLatest({ feeds: C.FEEDS, request: gmRequest, timeoutMs: C.TIMEOUT_MS });
+        if (r && r.ok) {
+          sv(KEY_CACHE, { at: r.at, v: r.latest.version, source: r.source });
+          return {
+            ok: true, local, remote: r.latest.version, latest: r.latest,
+            source: r.source, isNewer: C.isNewer(r.latest.version, local), cached: false
+          };
+        }
+        const cached = gv(KEY_CACHE, null);
+        return { ok: false, reason: 'offline', local, cached: cached || null };
+      } catch (_) {
+        return { ok: false, reason: 'exception', local };
+      } finally {
+        busy = false;
+      }
+    }
+
+    /** 手动检查：三种文案，由设置面板展示 */
+    async function manualCheck() {
+      if (!localVersion()) return { ok: false, isNewer: false, text: '暂时无法检查', color: '#8e8e93' };
+      const r = await check();
+      if (!r.ok) return { ok: false, isNewer: false, text: '暂时无法检查', color: '#8e8e93' };
+      if (r.isNewer) return { ...r, text: `发现新版本 v${r.remote}`, color: '#0a84ff' };
+      return { ...r, text: `已是最新（v${r.local}）`, color: '#30d158' };
+    }
+
+    /** 面板内更新横幅：去更新 / 稍后（记住版本号不再提示） */
+    function showBanner(info) {
+      const slot = document.getElementById('dfh-update-slot');
+      if (!slot) return false;
+      slot.innerHTML = '';
+      const el = document.createElement('div');
+      el.id = 'dfh-update-banner';
+      el.style.cssText = 'margin:10px 12px 0;padding:10px 12px;border-radius:10px;background:rgba(10,132,255,0.14);border:0.5px solid rgba(10,132,255,0.35);font-size:12px;line-height:1.5;user-select:none';
+      const brief = String((info.latest && info.latest.changelog) || '')
+        .split('\n').filter(Boolean).slice(0, 2).join(' · ');
+      el.innerHTML = `<div style="font-weight:600;color:var(--dfh-t1);margin-bottom:4px">发现新版本 v${Utils.esc(info.remote)}</div>
+<div style="color:var(--dfh-t2);margin-bottom:8px">${Utils.esc(brief || '点击「去更新」查看详情')}</div>
+<div style="display:flex;gap:8px"><button class="dfh-btn dfh-btn-b" id="dfh-upd-go" style="flex:1;padding:6px">去更新</button><button class="dfh-btn dfh-btn-s" id="dfh-upd-later" style="flex:1;padding:6px">稍后</button></div>`;
+      slot.appendChild(el);
+      el.querySelector('#dfh-upd-go').onclick = () => {
+        const url = info.latest && info.latest.userscript && info.latest.userscript.install;
+        if (!url) return;
+        try {
+          if (typeof GM_openInTab === 'function') { GM_openInTab(url, { active: true, insert: true }); return; }
+        } catch (_) { /* 落到 window.open */ }
+        try { window.open(url, '_blank'); } catch (_) { /* 静默 */ }
+      };
+      el.querySelector('#dfh-upd-later').onclick = () => { sv(KEY_SKIP, String(info.remote)); el.remove(); };
+      return true;
+    }
+
+    /** 每天最多一次：用日期字符串判断，不注册任何定时器 */
+    async function autoCheck() {
+      if (!C) return;
+      const today = Utils.today();
+      if (!C.shouldCheckToday(gv(KEY_AUTO, ''), today)) return;
+      sv(KEY_AUTO, today);
+      const r = await check();
+      if (!r.ok || !r.isNewer) return;
+      if (String(gv(KEY_SKIP, '')) === String(r.remote)) return;
+      if (!showBanner(r)) setTimeout(() => showBanner(r), 1200);
+    }
+
+    function init() {
+      setTimeout(() => { autoCheck().catch(() => { /* 静默 */ }); }, 2000);
+    }
+
+    return { init, check, manualCheck, showBanner, localVersion };
+  })();
+
+  // ============================================================
   // 启动
   // ============================================================
   const app = new App();
@@ -1450,6 +2029,7 @@
         app.ui.create();
       }
     }, 3000);
+    UpdateService.init();
   };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
   else boot();

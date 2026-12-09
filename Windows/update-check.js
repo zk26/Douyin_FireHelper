@@ -60,7 +60,7 @@ function fetchRequest(url, timeoutMs, cb) {
 }
 
 /**
- * 执行一次四源竞速。
+ * 执行一次多源竞速。
  * @param {object} opts
  * @param {object} opts.core          core/update-check.js 的导出对象
  * @param {string} opts.localVersion  本地版本，通常 app.getVersion()

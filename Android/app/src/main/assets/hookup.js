@@ -24,10 +24,103 @@
         sentCount: app.stats ? app.stats.count : 0,
         totalUsers: app.parsedUsers ? app.parsedUsers.length : 0,
         failedList: app.retry ? app.retry.failedList : [],
+        nextTime: app.scheduler && app.scheduler.nextTime ? app.scheduler.nextTime.toISOString() : null,
         config: app.config ? app.config.data : null,
-        fireDays: app.config && app.config.data ? app.config.data.fireDays : null
+        fireDays: app.getMaxFireDays ? app.getMaxFireDays() : (app.config && app.config.data ? app.config.data.fireDays : null)
       };
     } catch (e) { return null; }
+  }
+
+  function currentTargets() {
+    var app = window.__DFH_APP;
+    var raw = (app && app.config && app.config.data && app.config.data.targetUsernames) || '';
+    return String(raw).split('\n').map(function (s) { return s.trim(); }).filter(Boolean);
+  }
+
+  // 与网页版面板一致：等待会话列表加载，扫描 DOM，并合并接口拦截到的用户。
+  function getUserList() {
+    var app = window.__DFH_APP;
+    var ITEM_SEL = '[class*="item-header-name-"], .conversationConversationItemtitle';
+    var NO_MORE = '[class*="no-more-tip-"]';
+    var seen = new Set();
+    var users = [];
+
+    function add(name) {
+      name = String(name || '').trim();
+      if (name && !seen.has(name)) { seen.add(name); users.push(name); }
+    }
+    function scanVisible() {
+      document.querySelectorAll(ITEM_SEL).forEach(function (el) { add(el.textContent); });
+    }
+    function apiUsers() {
+      return app && app.chatUsers ? app.chatUsers.slice() : [];
+    }
+    function findContainer() {
+      var sample = document.querySelector(ITEM_SEL);
+      if (!sample) return null;
+      var el = sample.parentElement;
+      while (el && el !== document.body) {
+        var s = window.getComputedStyle(el);
+        if ((s.overflowY === 'auto' || s.overflowY === 'scroll') && el.scrollHeight > el.clientHeight + 10) return el;
+        el = el.parentElement;
+      }
+      return null;
+    }
+
+    return new Promise(function (resolve) {
+      function finish(source) {
+        var domCount = users.length;
+        var api = apiUsers();
+        // 优先保持会话列表 DOM 顺序，只在没有 DOM 名单时才用接口名单
+        if (!users.length) api.forEach(add);
+        var targets = currentTargets();
+        targets.forEach(add);
+        resolve({
+          users: users,
+          targets: targets,
+          source: source,
+          domCount: domCount,
+          apiCount: api.length
+        });
+      }
+
+      function startScan() {
+        scanVisible();
+        var container = findContainer();
+        if (!container) { finish(users.length ? 'dom' : 'api'); return; }
+
+        var origScrollTop = container.scrollTop;
+        var lastScrollTop = -1;
+        var stuck = 0;
+        var steps = 0;
+        var timer = setInterval(function () {
+          steps++;
+          if (!document.body.contains(container)) { clearInterval(timer); finish('api'); return; }
+          if (document.querySelector(NO_MORE)) {
+            clearInterval(timer); container.scrollTop = origScrollTop; finish('dom'); return;
+          }
+          scanVisible();
+          container.scrollTop += 600;
+          if (container.scrollTop === lastScrollTop) stuck++; else { stuck = 0; lastScrollTop = container.scrollTop; }
+          if (stuck >= 3 || steps >= 40) {
+            clearInterval(timer); container.scrollTop = origScrollTop; finish('dom'); return;
+          }
+        }, 250);
+      }
+
+      scanVisible();
+      if (users.length || apiUsers().length) { startScan(); return; }
+
+      // 会话列表可能比页面加载慢，最多等待 4 秒再判定为空
+      var waited = 0;
+      var waitTimer = setInterval(function () {
+        waited += 400;
+        if (document.querySelector(ITEM_SEL) || apiUsers().length || waited >= 4000) {
+          clearInterval(waitTimer);
+          startScan();
+        }
+      }, 400);
+    });
   }
 
   // 宿主通过 evaluateJavascript 调用，返回 JSON（Electron/WebView 均可序列化）
@@ -57,6 +150,7 @@
           }
           return true;
         case 'snapshot': return snapshot();
+        case 'getUserList': return getUserList();
         case 'reload': try { location.reload(); } catch (e) {} return true;
         default: return null;
       }

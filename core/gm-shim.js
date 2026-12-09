@@ -50,25 +50,52 @@
     return out;
   }
 
-  // 脚本仅用 GM_xmlhttpRequest 做 localhost 后端回调，fetch 即可满足
-  function allowedUrl(url) {
+  // 脚本仅用 GM_xmlhttpRequest 做 localhost 后端回调与更新源读取，fetch 即可满足
+  // 更新源只放行 https + GET，且不带任何凭据（与油猴端 @connect 范围一致）
+  var UPDATE_HOSTS = ['gcore.jsdelivr.net', 'testingcf.jsdelivr.net', 'cdn.jsdmirror.com'];
+
+  function allowedUrl(url, method) {
     try {
       var u = new URL(String(url), location.href);
-      return u.protocol === 'http:' && (u.hostname === 'localhost' || u.hostname === '127.0.0.1' || u.hostname === '[::1]');
+      var local = u.protocol === 'http:' &&
+        (u.hostname === 'localhost' || u.hostname === '127.0.0.1' || u.hostname === '[::1]');
+      if (local) return true;
+      return u.protocol === 'https:' &&
+        String(method || 'GET').toUpperCase() === 'GET' &&
+        UPDATE_HOSTS.indexOf(u.hostname) !== -1;
     } catch (e) { return false; }
   }
 
   function GM_xmlhttpRequest(details) {
-    if (!allowedUrl(details.url)) {
+    if (!allowedUrl(details.url, details.method)) {
       if (details.onerror) details.onerror(new Error('URL 不允许'));
-      return;
+      return { abort: function () {} };
     }
+    var controller = typeof AbortController === 'function' ? new AbortController() : null;
     var opts = {
       method: details.method || 'GET',
       headers: details.headers || {},
-      credentials: 'omit'
+      credentials: 'omit',
+      cache: 'no-store'
     };
+    if (controller) opts.signal = controller.signal;
     if (details.data !== null && details.data !== undefined) opts.body = details.data;
+
+    var settled = false;
+    var timer = null;
+    function settle(fn, arg) {
+      if (settled) return;
+      settled = true;
+      if (timer) clearTimeout(timer);
+      if (typeof fn === 'function') fn(arg);
+    }
+
+    if (details.timeout) {
+      timer = setTimeout(function () {
+        if (controller) { try { controller.abort(); } catch (e) { /* 忽略 */ } }
+        settle(details.ontimeout, new Error('请求超时'));
+      }, details.timeout);
+    }
 
     fetch(details.url, opts)
       .then(function (res) {
@@ -83,8 +110,15 @@
         if (rt === 'blob') return res.blob().then(function (b) { r.response = b; return r; });
         return res.text().then(function (t) { r.responseText = t; r.response = t; return r; });
       })
-      .then(function (r) { if (details.onload) details.onload(r); })
-      .catch(function (e) { if (details.onerror) details.onerror(e); });
+      .then(function (r) { settle(details.onload, r); })
+      .catch(function (e) { settle(details.onerror, e); });
+
+    return {
+      abort: function () {
+        if (controller) { try { controller.abort(); } catch (e) { /* 忽略 */ } }
+        settle(details.onabort, new Error('已中止'));
+      }
+    };
   }
 
   function GM_notification(a, b) {
@@ -95,6 +129,13 @@
   }
 
   function GM_registerMenuCommand() { /* 原生宿主无菜单命令，空实现 */ }
+
+  // 版本号由 scripts/build-version.mjs 注入；未注入时不暴露 GM_info，
+  // 脚本会退回「暂时无法检查」，不会拿占位符当版本号
+  var SCRIPT_VERSION = '5.3.2';
+  if (/^\d+\.\d+\.\d+$/.test(SCRIPT_VERSION)) {
+    window.GM_info = { script: { version: SCRIPT_VERSION } };
+  }
 
   // 脚本以裸标识符调用 GM_*，挂到 window 上即可被引用
   window.GM_setValue = GM_setValue;

@@ -4,8 +4,10 @@
 //
 //   node scripts/build-version.mjs          # 注入并校验
 //   node scripts/build-version.mjs --check  # 只校验，不写文件
+//   node scripts/build-version.mjs --release-urls  # 额外把 Windows 直链 + sha256 写进 latest.json
+//                                                # （只能在 Release 已存在之后跑）
 //
-// 唯一真源：根目录 VERSION。本脚本负责把它注入到四处，并生成两份发布产物：
+// 唯一真源：根目录 VERSION。本脚本负责把它注入到各端源码，并生成两份发布产物：
 //   1. 猴管/DouyinFireHelper.user.js  的 // @version
 //   2. 根目录 DouyinFireHelper.user.js（生成的公开副本，逐字节等于上面那份）
 //   3. update/DouyinFireHelper.meta.js（元数据头，从上面的脚本原样提取）
@@ -16,11 +18,15 @@
 // 另外把 core/update-check.js 内联进 user.js 的标记区，保证「唯一算法实现」
 // 同时被油猴端和 Windows 端使用。
 //
+// 还负责把注入资产同步到 Android/app/src/main/assets（user.js 去元数据头、
+// gm-shim.js、hookup.js），保证手机端不会落后于 core/ 与 猴管/ 的源。
+//
 // 零依赖：只用 Node 内置模块。
 // ============================================================
 
 import fs from 'node:fs';
 import path from 'node:path';
+import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import {
   GITHUB,
@@ -35,6 +41,8 @@ import {
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const CHECK_ONLY = process.argv.includes('--check');
+// 直链 + sha256 只能在 Release 已经存在之后写，否则「现在更新」会 404
+const RELEASE_URLS = process.argv.includes('--release-urls');
 
 const P = {
   version: path.join(ROOT, VERSION_PATH),
@@ -43,6 +51,9 @@ const P = {
   meta: path.join(ROOT, META_PATH),
   latest: path.join(ROOT, LATEST_PATH),
   core: path.join(ROOT, 'core', 'update-check.js'),
+  gmShim: path.join(ROOT, 'core', 'gm-shim.js'),
+  hookup: path.join(ROOT, 'core', 'hookup.js'),
+  androidAssets: path.join(ROOT, 'Android', 'app', 'src', 'main', 'assets'),
   gradle: path.join(ROOT, 'Android', 'app', 'build.gradle.kts'),
   pkg: path.join(ROOT, 'Windows', 'package.json'),
   mainjs: path.join(ROOT, 'Windows', 'main.js'),
@@ -150,7 +161,49 @@ function writeMeta(userjsSrc) {
 }
 
 // ------------------------------------------------------------
-// 5. latest.json（冻结 schema）
+// 5. Android 注入资产（Engine.kt 直接拼这三份，必须与源逐字节一致）
+// ------------------------------------------------------------
+const SHIM_VERSION_TOKEN = '@DFH_VERSION@';
+
+function stripMetaBlock(source) {
+  const end = source.indexOf(META_END);
+  if (end === -1) throw new Error('user.js 缺少 ==/UserScript== 结束标记');
+  return source.slice(end + META_END.length);
+}
+
+function injectGmShim(version) {
+  if (!fs.existsSync(P.gmShim)) return;
+  const src = fs.readFileSync(P.gmShim, 'utf8');
+  // 首次注入替换占位符，之后按行覆盖，保证升版时不用手工改 shim
+  const out = src.includes(SHIM_VERSION_TOKEN)
+    ? src.split(SHIM_VERSION_TOKEN).join(version)
+    : src.replace(/(var SCRIPT_VERSION = ')[^']*(';)/, `$1${version}$2`);
+  if (out === src) return;
+  if (!CHECK_ONLY) fs.writeFileSync(P.gmShim, out, 'utf8');
+  changed.push('core/gm-shim.js');
+}
+
+function androidAssetSources(userjsSrc) {
+  return {
+    'user.js': stripMetaBlock(userjsSrc),
+    'gm-shim.js': fs.readFileSync(P.gmShim, 'utf8'),
+    'hookup.js': fs.readFileSync(P.hookup, 'utf8'),
+  };
+}
+
+function syncAndroidAssets(userjsSrc) {
+  if (!fs.existsSync(P.androidAssets)) return;
+  for (const [name, content] of Object.entries(androidAssetSources(userjsSrc))) {
+    const file = path.join(P.androidAssets, name);
+    const current = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : null;
+    if (current === content) continue;
+    if (!CHECK_ONLY) fs.writeFileSync(file, content, 'utf8');
+    changed.push(`Android/app/src/main/assets/${name}`);
+  }
+}
+
+// ------------------------------------------------------------
+// 6. latest.json（冻结 schema）
 // ------------------------------------------------------------
 function changelogFor(version) {
   if (!fs.existsSync(P.readme)) return '';
@@ -166,11 +219,24 @@ function changelogFor(version) {
   return out.join('\n');
 }
 
+function windowsArtifact(version) {
+  const distDir = path.join(ROOT, 'Windows', 'dist');
+  if (!fs.existsSync(distDir)) return null;
+  const re = new RegExp(`-${version.replace(/\./g, '\\.')}-便携版-x64\\.exe$`);
+  const name = fs.readdirSync(distDir).find((f) => re.test(f));
+  return name ? { name, file: path.join(distDir, name) } : null;
+}
+
+function releaseDownloadUrl(version, name) {
+  return `https://github.com/${GITHUB.owner}/${GITHUB.repo}/releases/download/v${version}/${encodeURIComponent(name)}`;
+}
+
 function writeLatest(version) {
   // 保留已经算好的 sha256（发版时由发布脚本填入，重跑构建不会清空）
   let prev = null;
   try { prev = fs.existsSync(P.latest) ? JSON.parse(fs.readFileSync(P.latest, 'utf8')) : null; } catch (_) { prev = null; }
   const keepHash = (k) => (prev && prev[k] && typeof prev[k].sha256 === 'string' ? prev[k].sha256 : '');
+  const artifact = RELEASE_URLS ? windowsArtifact(version) : null;
   const payload = {
     version,
     changelog: changelogFor(version) || `v${version}`,
@@ -179,7 +245,9 @@ function writeLatest(version) {
       install: cdnRaw(USERJS_PUBLIC_PATH),
     },
     android: { url: githubReleasePage(), sha256: keepHash('android') },
-    windows: { url: githubReleasePage(), sha256: keepHash('windows') },
+    windows: artifact
+      ? { url: releaseDownloadUrl(version, artifact.name), sha256: crypto.createHash('sha256').update(fs.readFileSync(artifact.file)).digest('hex') }
+      : { url: githubReleasePage(), sha256: keepHash('windows') },
   };
   const text = JSON.stringify(payload, null, 2) + '\n';
   const exists = fs.existsSync(P.latest);
@@ -194,7 +262,7 @@ function writeLatest(version) {
 }
 
 // ------------------------------------------------------------
-// 6. Android / 7. Windows
+// 7. Android / 8. Windows
 // ------------------------------------------------------------
 function injectAndroid(version) {
   if (!fs.existsSync(P.gradle)) return;
@@ -241,7 +309,7 @@ function injectWindows(version) {
 }
 
 // ------------------------------------------------------------
-// 8. 一致性校验（无论是否 --check 都跑）
+// 9. 一致性校验（无论是否 --check 都跑）
 // ------------------------------------------------------------
 function verify(version) {
   const userjs = fs.readFileSync(P.userjs, 'utf8');
@@ -255,8 +323,28 @@ function verify(version) {
   if (vUserjs !== version) errors.push(`user.js @version=${vUserjs} ≠ VERSION=${version}`);
   if (vMeta !== version) errors.push(`meta.js @version=${vMeta} ≠ VERSION=${version}`);
   if (latest.version !== version) errors.push(`latest.json version=${latest.version} ≠ VERSION=${version}`);
+  const winUrl = latest.windows && latest.windows.url;
+  if (typeof winUrl === 'string' && winUrl.includes('/releases/download/') && !/^[0-9a-f]{64}$/.test(latest.windows.sha256 || '')) {
+    errors.push('latest.json windows 直链缺少合法 sha256');
+  }
   if (publicSrc === null) errors.push('根目录公开副本不存在');
   else if (publicSrc !== userjs) errors.push('根目录公开副本与 猴管/ 源文件不一致');
+
+  if (fs.existsSync(P.gmShim)) {
+    const shim = fs.readFileSync(P.gmShim, 'utf8');
+    if (shim.includes(SHIM_VERSION_TOKEN)) errors.push('core/gm-shim.js 版本号占位符未注入');
+    else if (!new RegExp(`SCRIPT_VERSION = '${version.replace(/\./g, '\\.')}'`).test(shim)) {
+      errors.push(`core/gm-shim.js 版本号 ≠ VERSION=${version}`);
+    }
+  }
+
+  if (fs.existsSync(P.androidAssets)) {
+    for (const [name, content] of Object.entries(androidAssetSources(userjs))) {
+      const file = path.join(P.androidAssets, name);
+      if (!fs.existsSync(file)) { errors.push(`Android assets 缺少 ${name}`); continue; }
+      if (fs.readFileSync(file, 'utf8') !== content) errors.push(`Android assets/${name} 与源不一致`);
+    }
+  }
 
   if (fs.existsSync(P.gradle)) {
     const g = fs.readFileSync(P.gradle, 'utf8');
@@ -285,6 +373,8 @@ const version = readVersion();
 const userjsSrc = injectUserjs(version);
 writePublicUserjs(userjsSrc);
 writeMeta(userjsSrc);
+injectGmShim(version);
+syncAndroidAssets(userjsSrc);
 const latest = writeLatest(version);
 injectAndroid(version);
 injectWindows(version);

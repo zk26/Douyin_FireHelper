@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // ============================================================
-// 更新机制验收脚本 —— 13 条断言，全绿才算完成。
+// 更新机制验收脚本 —— 14 条断言，全绿才算完成。
 //
 //   node scripts/verify-update.mjs
 //
@@ -165,7 +165,7 @@ check(6, 'latest.json 字段集合与冻结 schema 完全一致', () => {
 });
 
 // ------------------------------------------------------------
-// 7. 无串行更新请求：四个请求在同一同步块内发起
+// 7. 无串行更新请求：所有请求在同一同步块内发起
 // ------------------------------------------------------------
 check(7, '更新请求并行发起，不存在 for await / 串行 fallback', () => {
   const core = read(P.core);
@@ -174,7 +174,7 @@ check(7, '更新请求并行发起，不存在 for await / 串行 fallback', () 
   for (const [name, src] of [['core', core], ['user.js', userjs], ['Windows/update-check.js', win]]) {
     if (/for\s+await\s*\(/.test(src)) throw new Error(`${name} 出现 for await`);
   }
-  // raceLatest 内部不得有 await：一旦有 await，四源就不再是同一同步块发起
+  // raceLatest 内部不得有 await：一旦有 await，各源就不再是同一同步块发起
   const a = core.indexOf('function raceLatest(');
   const b = core.indexOf('function shouldCheckToday(');
   if (a === -1 || b === -1) throw new Error('core 结构异常，找不到 raceLatest');
@@ -184,7 +184,7 @@ check(7, '更新请求并行发起，不存在 for await / 串行 fallback', () 
   // 两端都必须走同一份竞速实现
   if (!/raceLatest\s*\(/.test(userjs)) throw new Error('user.js 未调用 raceLatest');
   if (!/raceLatest\s*\(/.test(win)) throw new Error('Windows 适配层未调用 raceLatest');
-  return '4 请求同块发起';
+  return '全部请求同块发起';
 });
 
 // ------------------------------------------------------------
@@ -293,6 +293,34 @@ check(11, '无 REQUEST_INSTALL_PACKAGES，无覆盖自身文件的操作', () =>
 });
 
 // ------------------------------------------------------------
+// 14. Android 注入资产与 core / 猴管 源逐字节一致
+// ------------------------------------------------------------
+check(14, 'Android assets 与 core / 猴管 源一致', () => {
+  const assetsDir = path.join(ROOT, 'Android', 'app', 'src', 'main', 'assets');
+  const shim = read(path.join(ROOT, 'core', 'gm-shim.js'));
+  if (shim.includes('@DFH_VERSION@')) throw new Error('core/gm-shim.js 版本号占位符未注入');
+  if (!new RegExp(`SCRIPT_VERSION = '${VERSION.replace(/\./g, '\\.')}'`).test(shim)) {
+    throw new Error(`core/gm-shim.js 版本号 ≠ VERSION=${VERSION}`);
+  }
+  if (!fs.existsSync(assetsDir)) return 'gm-shim 版本已注入（无 Android assets 目录）';
+  const end = userjsSrc.indexOf(META_END);
+  if (end === -1) throw new Error('user.js 缺少元数据块');
+  const expect = {
+    'user.js': userjsSrc.slice(end + META_END.length),
+    'gm-shim.js': shim,
+    'hookup.js': read(path.join(ROOT, 'core', 'hookup.js')),
+  };
+  const bad = [];
+  for (const [name, content] of Object.entries(expect)) {
+    const file = path.join(assetsDir, name);
+    if (!fs.existsSync(file)) { bad.push(`${name} 缺失`); continue; }
+    if (read(file) !== content) bad.push(`${name} 与源不一致`);
+  }
+  if (bad.length) throw new Error(bad.join('; '));
+  return 'gm-shim 版本已注入；user.js / gm-shim.js / hookup.js 全部同步';
+});
+
+// ------------------------------------------------------------
 // 12. 竞速模拟：源1 3s 超时、源2 立即 200 → 总耗时 < 3000ms 且采纳源2
 // ------------------------------------------------------------
 async function withServer(handler, fn) {
@@ -360,7 +388,7 @@ async function runAsyncCases() {
     return detail;
   });
 
-  await checkAsync(13, '降级：四源全失败 → 静默返回 {ok:false}，不抛异常', async () => {
+  await checkAsync(13, '降级：全部源失败 → 静默返回 {ok:false}，不抛异常', async () => {
     const feeds = (base) => [
       { name: 'a', url: `${base}/no-1` },
       { name: 'b', url: `${base}/no-2` },

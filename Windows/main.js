@@ -320,7 +320,7 @@ function createUIWindow() {
     height: 760,
     minWidth: 760,
     minHeight: 600,
-    title: '抖音续火助手 v5.3.1',
+    title: '抖音续火助手 v5.3.2',
     icon: APP_ICON || undefined,
     backgroundColor: nativeTheme.shouldUseDarkColors ? '#0d0d1a' : '#f5f6fa',
     autoHideMenuBar: true,
@@ -353,7 +353,7 @@ function createUIWindow() {
 
 function createTray() {
   tray = new Tray(TRAY_ICON);
-  tray.setToolTip('抖音续火助手 v5.3.1');
+  tray.setToolTip('抖音续火助手 v5.3.2');
   const menu = Menu.buildFromTemplate([
     { label: '打开主界面', click: () => { if (!uiWin || uiWin.isDestroyed()) createUIWindow(); else { uiWin.show(); uiWin.focus(); } } },
     { type: 'separator' },
@@ -376,7 +376,7 @@ function createTray() {
 }
 
 // ------------------------------------------------------------------
-// 更新检查（旁路功能）：四源竞速，命中新版本后：
+// 更新检查（旁路功能）：三源竞速，命中新版本后：
 //   1) 落盘 + 一行日志；
 //   2) 推给渲染层弹窗（最高优先级，三个按钮）；
 //   3) 启用后端回调时按 CallbackService 的格式推给 localhost。

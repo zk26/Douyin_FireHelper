@@ -5,7 +5,7 @@
 // 因此必须零依赖、零顶层副作用、不能用 import/export。
 //
 // 契约：
-//  - 四个源并行竞速，单源超时 2500ms，先到且合法者胜出，其余 abort；
+//  - 三个源并行竞速，单源超时 2500ms，先到且合法者胜出，其余 abort；
 //  - 全失败返回 { ok:false }，不抛异常、不弹窗；
 //  - 版本比较是 SemVer 数值比较，忽略 v 前缀。
 // ============================================================
@@ -69,7 +69,7 @@
   }
 
   /**
-   * 四源并行竞速。
+   * 多源并行竞速。
    * @param {object} opts
    * @param {Array}  opts.feeds      源列表（默认 FEEDS）
    * @param {Function} opts.request  (url, timeoutMs, cb) => { abort() }；cb 只应被调用一次，
@@ -109,7 +109,7 @@
         return;
       }
 
-      // 关键：四个请求在同一个同步块内全部发起，绝不串行等待
+      // 关键：所有请求在同一个同步块内全部发起，绝不串行等待
       feeds.forEach(function (feed) {
         var handled = false;
         function done(res) {

@@ -3,7 +3,7 @@
 #
 # 用途：每次 push 到 main 时把仓库文件同步到 Gitee 镜像仓库，
 #       让 Gitee 上的 update/latest.json、meta.js、user.js 始终与 GitHub 一致
-#       （油猴的更新检查优先读 Gitee，国内更快）。
+#       （供国内直接访问仓库文件；脚本的更新源目前是三个 jsDelivr 镜像节点，不读 Gitee）。
 #
 # 明确边界（不要改成自动发版）：
 #   - 只同步仓库文件；

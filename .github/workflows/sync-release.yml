@@ -1,0 +1,20 @@
+name: Sync Release to Gitee
+
+on:
+  release:
+    types: [published]      # 发布 / 重新发布时触发
+  workflow_dispatch:        # 手动补历史版本
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Mirror release (title / notes / assets)
+        uses: trustedinster/sync-release-gitee@v1.3
+        with:
+          gitee_owner: xiaoke
+          gitee_repo: ${{ github.event.repository.name }}
+          gitee_token: ${{ secrets.GITEE_TOKEN }}
+          github_owner: zk26
+          github_repo: ${{ github.event.repository.name }}
+          gitee_upload_retry_times: 3

@@ -227,6 +227,10 @@ function windowsArtifact(version) {
   return name ? { name, file: path.join(distDir, name) } : null;
 }
 
+// Release 资源名沿用既有的 ASCII 约定：Windows 控制台编码会吞掉中文文件名，
+// 本地构建产物仍用中文名，sha256 取本地文件，直链用这里的约定名
+const releaseAssetName = (version) => `DOUyinghuohua-FireHelper-${version}-Windows-x64-Portable.exe`;
+
 function releaseDownloadUrl(version, name) {
   return `https://github.com/${GITHUB.owner}/${GITHUB.repo}/releases/download/v${version}/${encodeURIComponent(name)}`;
 }
@@ -237,6 +241,7 @@ function writeLatest(version) {
   try { prev = fs.existsSync(P.latest) ? JSON.parse(fs.readFileSync(P.latest, 'utf8')) : null; } catch (_) { prev = null; }
   const keepHash = (k) => (prev && prev[k] && typeof prev[k].sha256 === 'string' ? prev[k].sha256 : '');
   const artifact = RELEASE_URLS ? windowsArtifact(version) : null;
+  if (RELEASE_URLS && !artifact) errors.push('Windows/dist 下没有当前版本的便携版 exe，无法生成直链与 sha256');
   const payload = {
     version,
     changelog: changelogFor(version) || `v${version}`,
@@ -246,7 +251,7 @@ function writeLatest(version) {
     },
     android: { url: githubReleasePage(), sha256: keepHash('android') },
     windows: artifact
-      ? { url: releaseDownloadUrl(version, artifact.name), sha256: crypto.createHash('sha256').update(fs.readFileSync(artifact.file)).digest('hex') }
+      ? { url: releaseDownloadUrl(version, releaseAssetName(version)), sha256: crypto.createHash('sha256').update(fs.readFileSync(artifact.file)).digest('hex') }
       : { url: githubReleasePage(), sha256: keepHash('windows') },
   };
   const text = JSON.stringify(payload, null, 2) + '\n';

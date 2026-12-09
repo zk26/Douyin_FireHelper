@@ -12,7 +12,7 @@ jobs:
       - name: Mirror release (title / notes / assets)
         uses: trustedinster/sync-release-gitee@v1.3
         with:
-          gitee_owner: xiaoke
+          gitee_owner: ikee002
           gitee_repo: ${{ github.event.repository.name }}
           gitee_token: ${{ secrets.GITEE_TOKEN }}
           github_owner: zk26

@@ -6,8 +6,6 @@ const $ = id => document.getElementById(id);
 const els = {
   engineStatus: $('engineStatus'),
   engineStatusText: $('engineStatusText'),
-  cookieInput: $('cookieInput'),
-  cookieState: $('cookieState'),
   userCheckList: $('userCheckList'),
   userCount: $('userCount'),
   userManualInput: $('userManualInput'),
@@ -36,6 +34,7 @@ const els = {
   closeRememberSetting: $('closeRememberSetting'),
   closeDefault: $('closeDefault'),
   noticeModal: $('noticeModal'),
+  confirmModal: $('confirmModal'),
   noticeTitle: $('noticeTitle'),
   noticeText: $('noticeText'),
   resumeBanner: $('resumeBanner'),
@@ -45,6 +44,7 @@ const els = {
   setAutoStart: $('setAutoStart'),
   setHeadless: $('setHeadless'),
   setTheme: $('setTheme'),
+  notifyMode: $('notifyMode'),
   versionFoot: $('versionFoot'),
   versionFootText: $('versionFootText'),
   aboutVersion: $('aboutVersion'),
@@ -80,10 +80,19 @@ const OLD_MESSAGES = {
   expiring: '续火 | 火花即将消失 [剩余天数]',
 };
 
-let snapshot = { sentCount: 0, totalUsers: 0, state: 'Idle', fireDays: null, config: null, paused: false, nextTime: null };
+const EMPTY_SNAPSHOT = { sentCount: 0, totalUsers: 0, state: 'Idle', fireDays: null, config: null, paused: false, nextTime: null };
+let snapshot = { ...EMPTY_SNAPSHOT };
+let accountId = null;
+let accountRevision = 0;
+let accountChanging = false;
+let pendingEvents = [];
+let sendHistory = {};
 let availableUsers = [];
 let selectedTargets = [];
-let autoSaveTimer = null;
+const friendsState = new Map(); // 账号id -> { available: [], selected: [] }：非当前账号卡片的好友状态
+let taskAccountId = null;
+let taskTargets = [];
+let taskLoadedConfig = null;
 let userFetchBusy = false;
 let currentView = 'dashboard';
 let closeBehavior = { action: 'ask', remember: false };
@@ -102,18 +111,28 @@ function toast(text, kind) {
 }
 
 /* ---------------- Log ---------------- */
+function logStamp(time) {
+  const now = new Date();
+  const date = [now.getFullYear(), now.getMonth() + 1, now.getDate()].map(n => String(n).padStart(2, '0')).join('.');
+  const t = /^\d{1,2}:\d{2}:\d{2}$/.test(time || '') ? time : now.toLocaleTimeString('zh-CN', { hour12: false });
+  return `${date} ${t}`;
+}
+
 function addLog(entry) {
   const empty = els.log.querySelector('.log-empty');
   if (empty) empty.remove();
   const div = document.createElement('div');
   div.className = 'log-entry';
+  const acct = document.createElement('span');
+  acct.className = 'acct' + (!entry.account || entry.account === '系统' ? ' sys' : '');
+  acct.textContent = `[${entry.account || '系统'}]`;
   const t = document.createElement('span');
   t.className = 't';
-  t.textContent = entry.time || new Date().toLocaleTimeString('zh-CN', { hour12: false });
+  t.textContent = logStamp(entry.time);
   const m = document.createElement('span');
   m.className = `lv-${entry.level || 'INFO'}`;
   m.textContent = entry.msg;
-  div.append(t, m);
+  div.append(acct, t, m);
   els.log.prepend(div);
   while (els.log.children.length > 200) els.log.removeChild(els.log.lastChild);
   gsap.fromTo(div, { y: -8, autoAlpha: 0 }, { y: 0, autoAlpha: 1, duration: 0.24, ease: 'power2.out' });
@@ -163,7 +182,50 @@ function renderStats(s) {
   els.heroSub.textContent = s.paused ? '任务已暂停，可随时恢复' : total ? '定时任务已就绪，正在按计划执行' : '请先获取并选择目标用户';
   els.nextTimeText.textContent = formatTime(snapshot.nextTime);
   const pct = total > 0 ? Math.min(100, (sent / total) * 100) : 0;
-  gsap.to(els.progressFill, { width: `${pct}%`, duration: 0.5, ease: 'power2.out' });
+  const percent = Math.round(pct);
+  els.progressFill.style.setProperty('--progress', `${percent}%`);
+  els.progressFill.setAttribute('aria-valuenow', percent);
+  $('progressPercent').textContent = `${percent}%`;
+}
+
+function renderHeatmap() {
+  const rows = Array.from({ length: 7 }, (_, index) => {
+    const date = new Date();
+    date.setDate(date.getDate() - 6 + index);
+    const key = [date.getFullYear(), date.getMonth() + 1, date.getDate()].map(n => String(n).padStart(2, '0')).join('-');
+    const hours = sendHistory[key] || [];
+    return { label: `${date.getMonth() + 1}/${date.getDate()}`, counts: Array.from({ length: 12 }, (_, slot) => (hours[slot * 2] || 0) + (hours[slot * 2 + 1] || 0)) };
+  });
+  const hour = slot => String(slot * 2).padStart(2, '0');
+  const range = slot => `${hour(slot)}:00–${String(slot * 2 + 1).padStart(2, '0')}:59`;
+  const peak = Math.max(...rows.flatMap(row => row.counts));
+  const table = $('sendHeatmap');
+  table.replaceChildren();
+  const header = table.createTHead().insertRow();
+  const heading = (row, label, scope) => {
+    const cell = document.createElement('th');
+    cell.scope = scope;
+    cell.textContent = label;
+    row.appendChild(cell);
+    return cell;
+  };
+  heading(header, '日期', 'col');
+  for (let slot = 0; slot < 12; slot++) heading(header, hour(slot), 'col');
+  const body = table.createTBody();
+  rows.forEach(({ label, counts }) => {
+    const row = body.insertRow();
+    heading(row, label, 'row');
+    const dailyPeak = Math.max(...counts);
+    counts.forEach((count, slot) => {
+      const cell = row.insertCell();
+      cell.dataset.level = count ? Math.ceil(count / peak * 3) : 0;
+      cell.textContent = count || '·';
+      cell.title = `${label} ${range(slot)}，成功 ${count} 次${count && count === dailyPeak ? '（当日峰值）' : ''}`;
+      cell.setAttribute('aria-label', cell.title);
+    });
+  });
+  const peakDay = rows.findLast(row => row.counts.includes(peak));
+  $('heatSummary').textContent = peak ? `峰值 ${peakDay.label} ${range(peakDay.counts.indexOf(peak))} · ${peak} 次` : '暂无发送记录';
 }
 
 function setEngineStatus(status) {
@@ -194,11 +256,9 @@ function normalizeConfig(raw) {
   return cfg;
 }
 
-function fillConfigForm(cfg) {
+function fillTaskForm(cfg) {
   if (!cfg) return;
   const c = normalizeConfig(cfg);
-  selectedTargets = String(c.targetUsernames || '').split('\n').map(u => u.trim()).filter(Boolean);
-  renderUserList();
   els.cfgSendTime.value = c.sendTime;
   els.cfgFireDays.value = c.fireDays;
   els.cfgMaxRetry.value = c.maxRetryCount;
@@ -210,14 +270,24 @@ function fillConfigForm(cfg) {
   els.cfgAutoSend.checked = !!c.autoSendEnabled;
 }
 
+function fillConfigForm(cfg) {
+  if (!cfg) return;
+  const c = normalizeConfig(cfg);
+  selectedTargets = String(c.targetUsernames || '').split('\n').map(u => u.trim()).filter(Boolean);
+  renderUserList();
+  fillTaskForm(c);
+}
+
 /* ---------------- Engine command ---------------- */
 async function cmd(action, args) {
-  return window.api.engineCommand(action, args);
+  if (!accountId || accountChanging) return { error: '账号正在切换' };
+  return window.api.engineCommand(action, args, accountId);
 }
 
 async function refreshSnapshot() {
+  const revision = accountRevision;
   const s = await cmd('snapshot');
-  if (s && !s.error) renderStats(s);
+  if (revision === accountRevision && s && !s.error) renderStats(s);
 }
 
 /* ---------------- Navigation ---------------- */
@@ -228,7 +298,8 @@ function navigate(view) {
   document.querySelectorAll('.nav-item').forEach(b => b.classList.toggle('active', b.dataset.target === view));
   currentView = view;
   if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-    gsap.fromTo(target, { opacity: 0, y: 14 }, { opacity: 1, y: 0, duration: 0.3, ease: 'power2.out' });
+    const offsetY = view === 'logs' || view === 'accounts' ? 0 : 14;
+    gsap.fromTo(target, { opacity: 0, y: offsetY }, { opacity: 1, y: 0, duration: 0.3, ease: 'power2.out' });
   }
 }
 
@@ -238,19 +309,29 @@ function updateUserCount() {
   els.userCount.textContent = `${selectedTargets.length} / ${total} 人`;
 }
 
+async function saveConfig(patch, message, targetId) {
+  const target = targetId || taskAccountId;
+  if (accountChanging || !target) return;
+  const revision = accountRevision;
+  try {
+    const result = await window.api.saveConfig(target, patch);
+    if (revision !== accountRevision) return;
+    if (!result?.ok) return toast(result?.error || '保存失败', 'error');
+    if (target === accountId) {
+      if (message) toast(result.synced ? message : `${message}，引擎就绪后生效`, 'success');
+      if (result.synced) refreshSnapshot();
+      else renderStats({ fireDays: patch.fireDays ?? snapshot.fireDays, autoSendEnabled: patch.autoSendEnabled ?? snapshot.autoSendEnabled });
+    } else {
+      if (message) toast(`${message}，该账号启动引擎后生效`, 'success');
+      if (target === taskAccountId) taskLoadedConfig = { ...taskLoadedConfig, ...patch };
+    }
+  } catch {
+    if (revision === accountRevision) toast('保存失败', 'error');
+  }
+}
+
 function autoSaveTargets() {
-  const status = els.engineStatus.dataset.status;
-  if (status !== 'injected' && status !== 'running') return;
-  clearTimeout(autoSaveTimer);
-  autoSaveTimer = setTimeout(async () => {
-    const list = selectedTargets.join('\n');
-    await cmd('setTargetUsers', { list });
-    const cfg = (await window.api.secureGet('config')) || {};
-    cfg.targetUsernames = list;
-    await window.api.secureSet('config', cfg);
-    if (startupValidationDone) await window.api.secureSet('lastTargetCount', selectedTargets.length);
-    refreshSnapshot();
-  }, 400);
+  saveConfig({ targetUsernames: selectedTargets.join('\n') }, undefined, accountId);
 }
 
 function syncSelectedFromDom() {
@@ -260,30 +341,7 @@ function syncSelectedFromDom() {
 }
 
 function renderUserList() {
-  const names = [...new Set([...availableUsers, ...selectedTargets])];
-  els.userCheckList.innerHTML = '';
-  if (!names.length) {
-    const empty = document.createElement('div');
-    empty.className = 'user-empty';
-    empty.textContent = '启动引擎后自动获取用户，也可手动添加';
-    els.userCheckList.appendChild(empty);
-  } else {
-    names.forEach(name => {
-      const label = document.createElement('label');
-      label.className = 'user-option';
-      label.title = name;
-      const cb = document.createElement('input');
-      cb.type = 'checkbox';
-      cb.value = name;
-      cb.checked = selectedTargets.includes(name);
-      cb.addEventListener('change', syncSelectedFromDom);
-      const span = document.createElement('span');
-      span.textContent = name;
-      label.append(cb, span);
-      els.userCheckList.appendChild(label);
-    });
-  }
-  updateUserCount();
+  renderFriendsListInto(els.userCheckList, els.userCount, availableUsers, selectedTargets);
 }
 
 function addManualUsers() {
@@ -300,34 +358,94 @@ function addManualUsers() {
   autoSaveTargets();
 }
 
-async function fetchUsers(silent = false) {
+/* 非当前账号卡片：手动添加好友 */
+function addCardUsers(id) {
+  const input = cardEl(id)?.querySelector('.user-manual-input');
+  const raw = input?.value.trim();
+  const st = friendsState.get(id);
+  if (!raw || !st) return;
+  raw.split(/[,，\n]/).forEach(name => {
+    name = name.trim();
+    if (!name) return;
+    if (!st.available.includes(name)) st.available.push(name);
+    if (!st.selected.includes(name)) st.selected.push(name);
+  });
+  input.value = '';
+  renderFriendsList(id);
+  saveConfig({ targetUsernames: st.selected.join('\n') }, undefined, id);
+}
+
+/* 非当前账号卡片：勾选同步 + 落盘 */
+function syncCardSelection(id) {
+  const card = cardEl(id);
+  const st = friendsState.get(id);
+  if (!card || !st) return;
+  st.selected = [...card.querySelectorAll('.user-check-list input[type="checkbox"]:checked')].map(cb => cb.value);
+  renderFriendsList(id);
+  saveConfig({ targetUsernames: st.selected.join('\n') }, undefined, id);
+}
+
+async function fetchUsers(target, silent = false) {
+  const id = target || accountId;
   if (userFetchBusy) return null;
-  const status = els.engineStatus.dataset.status;
-  if (status !== 'injected' && status !== 'running') {
-    if (!silent) toast('请先启动引擎', 'error');
-    return null;
-  }
-  userFetchBusy = true;
-  els.userCount.textContent = '获取中…';
-  try {
-    const r = await cmd('getUserList');
-    if (!r || !Array.isArray(r.users)) {
-      if (!silent) toast('获取失败：引擎未就绪', 'error');
-      updateUserCount();
+  // 当前账号：走全局状态 + 人数校验
+  if (id === accountId) {
+    const status = els.engineStatus.dataset.status;
+    if (status !== 'injected' && status !== 'running') {
+      if (!silent) toast('请先启动引擎', 'error');
       return null;
     }
-    availableUsers = r.users.slice();
-    if (Array.isArray(r.targets) && r.targets.length && !selectedTargets.length) selectedTargets = r.targets.slice();
-    renderUserList();
-    await validateTargetCount();
-    autoSaveTargets();
+    userFetchBusy = true;
+    if (els.userCount) els.userCount.textContent = '获取中…';
+    try {
+      const r = await cmd('getUserList');
+      if (!r || !Array.isArray(r.users)) {
+        if (!silent) toast('获取失败：引擎未就绪', 'error');
+        if (els.userCount) updateUserCount();
+        return null;
+      }
+      availableUsers = r.users.slice();
+      if (Array.isArray(r.targets) && r.targets.length && !selectedTargets.length) selectedTargets = r.targets.slice();
+      renderUserList();
+      await validateTargetCount();
+      autoSaveTargets();
+      if (!silent) {
+        if (availableUsers.length) toast(`已获取 ${availableUsers.length} 个用户`, 'success');
+        else toast('未检测到好友，请确认已登录；也可手动添加', 'error');
+      }
+      return r;
+    } finally {
+      userFetchBusy = false;
+    }
+  }
+  // 其他账号：用其自己的引擎获取，结果保存在各自卡片
+  const acc = accountsCache.find(a => a.id === id);
+  const st = friendsState.get(id);
+  if (!acc || !acc.engineRunning) {
+    if (!silent) toast('该账号引擎未启动，无法获取', 'error');
+    return null;
+  }
+  const card = cardEl(id);
+  const countEl = card?.querySelector('.user-count');
+  if (countEl) countEl.textContent = '获取中…';
+  try {
+    const r = await window.api.engineCommand('getUserList', undefined, id);
+    if (!r || !Array.isArray(r.users)) {
+      if (!silent) toast('获取失败：引擎未就绪', 'error');
+      renderFriendsList(id);
+      return null;
+    }
+    st.available = r.users.slice();
+    if (Array.isArray(r.targets) && r.targets.length && !st.selected.length) st.selected = r.targets.slice();
+    renderFriendsList(id);
     if (!silent) {
-      if (availableUsers.length) toast(`已获取 ${availableUsers.length} 个用户`, 'success');
-      else toast('未检测到好友，请确认已登录；也可手动添加', 'error');
+      if (st.available.length) toast(`已获取 ${st.available.length} 个用户`, 'success');
+      else toast('未检测到好友，请确认该账号已登录；也可手动添加', 'error');
     }
     return r;
-  } finally {
-    userFetchBusy = false;
+  } catch {
+    renderFriendsList(id);
+    return null;
   }
 }
 
@@ -344,26 +462,465 @@ function scheduleFetchUsers(attempt = 0) {
   const delays = [2500, 6000, 12000];
   if (attempt >= delays.length) return;
   setTimeout(async () => {
-    const r = await fetchUsers(true);
+    const r = await fetchUsers(accountId, true);
     if (!r || !r.users || !r.users.length) scheduleFetchUsers(attempt + 1);
   }, delays[attempt]);
 }
 
-/* ---------------- Cookie ---------------- */
-function markCookie(ok) {
-  els.cookieState.textContent = ok ? '已配置' : '未配置';
-  els.cookieState.className = 'chip' + (ok ? ' ok' : '');
+/* ---------------- Account cards ---------------- */
+let accountsCache = [];
+let lastState = null;
+
+function accountNameOf(id) {
+  const acc = accountsCache.find(a => a.id === id);
+  return acc ? acc.name : '系统';
 }
 
-async function refreshCookieState() {
-  const state = await window.api.getState();
-  if (state && state.cookie) {
-    els.cookieInput.value = state.cookie;
-    markCookie(true);
-  } else {
-    markCookie(false);
+function cardEl(id) {
+  return document.querySelector(`#accountCards .account-card[data-id="${id}"]`);
+}
+
+function setCardCookieChip(id, ok) {
+  const chip = document.querySelector(`#accountCards .account-card[data-id="${id}"] .chip[data-role="cookie"]`);
+  if (!chip) return;
+  chip.textContent = ok ? '已登录' : '未登录';
+  chip.classList.toggle('ok', !!ok);
+}
+
+function buildFriendsCard(accId) {
+  const card = document.createElement('div');
+  card.className = 'card account-friends';
+  card.innerHTML = `
+    <div class="card-head"><h3>续火好友</h3><span class="chip soft user-count">0 / 0 人</span></div>
+    <div class="btn-row">
+      <button class="btn btn-tonal" data-card-action="fetch-users" data-id="${accId}"><svg><use href="#i-refresh"/></svg>获取好友</button>
+      <button class="btn btn-text" data-card-action="select-all" data-id="${accId}">全选</button>
+      <button class="btn btn-text" data-card-action="select-none" data-id="${accId}">取消全选</button>
+    </div>
+    <div class="user-check-list"></div>
+    <div class="btn-row user-add-row">
+      <input class="input user-manual-input" aria-label="手动添加用户名" placeholder="输入好友名称">
+      <button class="btn btn-tonal" data-card-action="add-user" data-id="${accId}">添加</button>
+    </div>`;
+  return card;
+}
+
+function buildAccountCard(acc, isActive, total) {
+  const card = document.createElement('div');
+  card.className = 'card account-card' + (isActive ? ' current' : '');
+  card.dataset.id = acc.id;
+
+  const head = document.createElement('div');
+  head.className = 'account-card-head';
+  const avatar = document.createElement('img');
+  avatar.className = 'profile-avatar';
+  avatar.src = 'assets/logo.png';
+  avatar.alt = '';
+  const info = document.createElement('div');
+  info.className = 'profile-info';
+  const name = document.createElement('h3');
+  name.textContent = acc.name;
+  const badges = document.createElement('div');
+  badges.className = 'profile-badges';
+  if (isActive) {
+    const cur = document.createElement('span');
+    cur.className = 'chip soft';
+    cur.textContent = '当前使用';
+    badges.appendChild(cur);
   }
-  if (state && state.engineRunning) setEngineStatus('running');
+  if (acc.engineRunning) {
+    const run = document.createElement('span');
+    run.className = 'chip soft';
+    run.textContent = '运行中';
+    badges.appendChild(run);
+  }
+  const cookieChip = document.createElement('span');
+  cookieChip.className = 'chip' + (acc.loggedIn ? ' ok' : '');
+  cookieChip.dataset.role = 'cookie';
+  cookieChip.textContent = acc.loggedIn ? '已登录' : '未登录';
+  badges.appendChild(cookieChip);
+  info.append(name, badges);
+
+  const actions = document.createElement('div');
+  actions.className = 'btn-row';
+  const actionBtn = (label, action, cls) => {
+    const btn = document.createElement('button');
+    btn.className = cls;
+    btn.dataset.cardAction = action;
+    btn.dataset.id = acc.id;
+    btn.textContent = label;
+    return btn;
+  };
+  if (!isActive) actions.appendChild(actionBtn('设为当前', 'select', 'btn btn-tonal'));
+  actions.appendChild(actionBtn('重命名', 'rename', 'btn btn-text'));
+  if (total > 1) actions.appendChild(actionBtn('移除', 'remove', 'btn btn-text'));
+  // 折叠成一行：当前账号默认展开，其他账号默认折叠
+  const startCollapsed = !isActive;
+  if (startCollapsed) card.classList.add('collapsed');
+  const fold = document.createElement('button');
+  fold.type = 'button';
+  fold.className = 'account-fold-btn';
+  fold.textContent = startCollapsed ? '▸' : '▾';
+  fold.title = '折叠 / 展开卡片';
+  fold.setAttribute('aria-expanded', String(!startCollapsed));
+  fold.addEventListener('click', () => {
+    const nowCollapsed = card.classList.toggle('collapsed');
+    fold.textContent = nowCollapsed ? '▸' : '▾';
+    fold.setAttribute('aria-expanded', String(!nowCollapsed));
+  });
+  actions.appendChild(fold);
+  head.append(avatar, info, actions);
+
+  const body = document.createElement('div');
+  body.className = 'account-card-body';
+  const cred = document.createElement('div');
+  cred.className = 'card account-cred';
+  const credHead = document.createElement('div');
+  credHead.className = 'card-head';
+  const credTitle = document.createElement('h3');
+  credTitle.textContent = '登录凭证';
+  credHead.appendChild(credTitle);
+  const ta = document.createElement('textarea');
+  ta.className = 'input mono cookie-input';
+  ta.rows = 5;
+  ta.spellcheck = false;
+  ta.placeholder = '扫码登录或粘贴 Cookie';
+  ta.value = acc.cookie || '';
+  const credRow = document.createElement('div');
+  credRow.className = 'btn-row';
+  credRow.append(
+    actionBtn('扫码登录', 'login', 'btn btn-primary'),
+    actionBtn('保存 Cookie', 'save-cookie', 'btn btn-tonal'),
+    actionBtn('清除', 'clear-cookie', 'btn btn-text'),
+  );
+  const credHint = document.createElement('p');
+  credHint.className = 'hint';
+  credHint.textContent = '凭证加密保存在本机。';
+  cred.append(credHead, ta, credRow, credHint);
+  body.appendChild(cred);
+  // 每个账号都有自己的续火好友区（用各自引擎获取）
+  body.appendChild(buildFriendsCard(acc.id));
+
+  card.append(head, body);
+  return card;
+}
+
+function renderAccountCards(state) {
+  const wrap = $('accountCards');
+  if (!wrap) return;
+  wrap.replaceChildren(...state.accounts.map(acc => buildAccountCard(acc, acc.id === state.id, state.accounts.length)));
+  const activeCard = wrap.querySelector(`.account-card[data-id="${state.id}"]`);
+  els.userCheckList = activeCard?.querySelector('.user-check-list') || null;
+  els.userCount = activeCard?.querySelector('.user-count') || null;
+  els.userManualInput = activeCard?.querySelector('.user-manual-input') || null;
+  renderUserList();
+  state.accounts.forEach(acc => { if (acc.id !== state.id) renderFriendsList(acc.id); });
+}
+
+/* ---------- 好友列表渲染（当前账号走全局状态，其他账号走 friendsState） ---------- */
+function renderFriendsListInto(listEl, countEl, available, selected) {
+  if (!listEl) return;
+  const names = [...new Set([...available, ...selected])];
+  listEl.replaceChildren();
+  if (!names.length) {
+    const empty = document.createElement('div');
+    empty.className = 'user-empty';
+    empty.textContent = '启动引擎后自动获取用户，也可手动添加';
+    listEl.appendChild(empty);
+  } else {
+    names.forEach(name => {
+      const label = document.createElement('label');
+      label.className = 'user-option';
+      label.title = name;
+      const cb = document.createElement('input');
+      cb.type = 'checkbox';
+      cb.value = name;
+      cb.checked = selected.includes(name);
+      const span = document.createElement('span');
+      span.textContent = name;
+      label.append(cb, span);
+      listEl.appendChild(label);
+    });
+  }
+  if (countEl) countEl.textContent = `${selected.length} / ${names.length} 人`;
+}
+
+function renderFriendsList(id) {
+  const card = cardEl(id);
+  const st = friendsState.get(id);
+  if (!card || !st) return;
+  renderFriendsListInto(card.querySelector('.user-check-list'), card.querySelector('.user-count'), st.available, st.selected);
+}
+
+function renderAccountPicker(state) {
+  accountsCache = state.accounts;
+  lastState = state;
+  const picker = $('activeAccount');
+  picker.replaceChildren(...state.accounts.map(({ id, name }) => new Option(name, id)));
+  picker.value = state.id;
+}
+
+function applyAccount(state) {
+  accountId = state.id;
+  accountRevision++;
+  userFetchBusy = false;
+  availableUsers = [];
+  previousTargetCount = state.lastTargetCount;
+  startupValidationDone = false;
+  resumeNeeded = !!state.interruptedTask;
+  els.resumeBanner.hidden = !resumeNeeded;
+  els.noticeModal.hidden = true;
+  clearLogView();
+  renderAccountPicker(state);
+  const config = normalizeConfig(state.config);
+  fillConfigForm(config);
+  // 好友状态种子：当前账号用全局选择，其他账号用各自配置里的 targets
+  state.accounts.forEach(acc => {
+    const prev = friendsState.get(acc.id);
+    const selected = acc.id === state.id
+      ? selectedTargets
+      : ((acc.targets && acc.targets.length ? acc.targets : prev?.selected) || []);
+    friendsState.set(acc.id, { available: prev?.available || [], selected });
+  });
+  renderAccountCards(state);
+  if (els.userManualInput) els.userManualInput.value = '';
+  taskAccountId = state.id;
+  taskLoadedConfig = config;
+  taskTargets = selectedTargets;
+  renderTasksAccounts();
+  snapshot = { ...EMPTY_SNAPSHOT };
+  renderStats({ fireDays: config.fireDays, autoSendEnabled: config.autoSendEnabled, totalUsers: selectedTargets.length });
+  setEngineStatus(state.engineRunning ? 'loading' : 'stopped');
+  sendHistory = state.sendHistory || {};
+  renderHeatmap();
+  updateCountdown();
+}
+
+async function refreshAccountView() {
+  const state = await window.api.getState();
+  if (!state || state.error) return;
+  renderAccountPicker(state);
+  renderAccountCards(state);
+}
+
+/* ---------------- 任务页账号分项 ---------------- */
+function renderTasksAccounts() {
+  const list = $('tasksAccountList');
+  if (!list) return;
+  const accounts = lastState ? lastState.accounts : accountsCache;
+  if (!accounts || !accounts.length) return;
+  list.replaceChildren(...accounts.map(acc => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'tasks-account-item' + (acc.id === taskAccountId ? ' active' : '');
+    const name = document.createElement('span');
+    name.textContent = acc.name;
+    name.title = acc.name;
+    btn.appendChild(name);
+    if (acc.id === accountId) {
+      const chip = document.createElement('span');
+      chip.className = 'chip soft';
+      chip.textContent = '当前';
+      btn.appendChild(chip);
+    }
+    if (acc.engineRunning) {
+      const run = document.createElement('span');
+      run.className = 'chip ok';
+      run.textContent = '运行中';
+      btn.appendChild(run);
+    }
+    btn.addEventListener('click', () => selectTaskAccount(acc.id));
+    return btn;
+  }));
+  const current = accounts.find(a => a.id === taskAccountId);
+  const title = $('taskFormTitle');
+  if (title && current) title.textContent = `${current.name} · 基础配置`;
+}
+
+async function selectTaskAccount(id) {
+  if (!id || id === taskAccountId || accountChanging) return;
+  taskAccountId = id;
+  renderTasksAccounts();
+  const cfg = normalizeConfig(await window.api.secureGet('config', id));
+  taskLoadedConfig = cfg;
+  taskTargets = String(cfg.targetUsernames || '').split('\n').map(u => u.trim()).filter(Boolean);
+  fillTaskForm(cfg);
+}
+
+async function restoreEngineStatus() {
+  const revision = accountRevision;
+  const data = await cmd('snapshot');
+  if (revision === accountRevision && data && !data.error && els.engineStatus.dataset.status === 'loading') {
+    onEvent({ type: 'ready', data, accountId });
+  }
+}
+
+async function runAccountAction(operation, apply, message, idOverride) {
+  if (!accountId || accountChanging) return false;
+  accountChanging = true;
+  const picker = $('activeAccount');
+  picker.disabled = true;
+  const views = document.querySelectorAll('[data-view="accounts"], [data-view="dashboard"], [data-view="tasks"]');
+  views.forEach(view => { view.inert = true; });
+  try {
+    const result = await operation(idOverride || accountId);
+    if (!result || result.error || result.ok === false) {
+      toast(result?.error || result?.reason || '操作失败', 'error');
+      return false;
+    }
+    apply(result);
+    if (message) toast(message, 'success');
+    return true;
+  } catch {
+    toast('操作失败，请重试', 'error');
+    return false;
+  } finally {
+    accountChanging = false;
+    picker.value = accountId;
+    picker.disabled = false;
+    views.forEach(view => { view.inert = false; });
+    pendingEvents.splice(0).forEach(onEvent);
+    if (els.engineStatus.dataset.status === 'loading') restoreEngineStatus();
+  }
+}
+
+function loginFromCard(id) {
+  if (id === accountId) {
+    runAccountAction(accId => window.api.startLogin(accId), () => {}, '请在登录窗口扫码');
+    return;
+  }
+  // 登录绑定当前账号引擎会话：先切到该账号再弹登录窗
+  runAccountAction(() => window.api.changeAccount('select', id), applyAccount)
+    .then(ok => { if (ok) runAccountAction(accId => window.api.startLogin(accId), () => {}, '请在登录窗口扫码'); });
+}
+
+let dialogTargetId = null;
+
+function openAccountDialog(id) {
+  dialogTargetId = id || null;
+  const input = $('accountInput');
+  $('accountDialogTitle').textContent = '重命名账号';
+  input.value = accountsCache.find(a => a.id === id)?.name || '';
+  input.setCustomValidity('');
+  $('accountDialog').showModal();
+  input.select();
+}
+
+function bindAccountButtons() {
+  const picker = $('activeAccount');
+  const dialog = $('accountDialog');
+  const input = $('accountInput');
+  picker.addEventListener('change', () => {
+    if (picker.value !== accountId) runAccountAction(() => window.api.changeAccount('select', picker.value), applyAccount);
+  });
+  $('btnAddAccount').addEventListener('click', () => {
+    // 不用填写名字：直接添加占位账号，引擎就绪后自动用抖音昵称命名
+    runAccountAction(() => window.api.changeAccount('add'), applyAccount, '账号已添加');
+  });
+  // 任务页账号侧栏 收起 / 展开
+  $('btnTasksSide').addEventListener('click', () => {
+    const layout = document.querySelector('.tasks-layout');
+    if (!layout) return;
+    const collapsed = layout.classList.toggle('collapsed');
+    $('btnTasksSide').textContent = collapsed ? '»' : '«';
+  });
+  $('cancelAccountDialog').addEventListener('click', () => dialog.close());
+  input.addEventListener('input', () => input.setCustomValidity(''));
+  $('accountForm').addEventListener('submit', async event => {
+    event.preventDefault();
+    const name = input.value.trim();
+    if (!name) {
+      input.setCustomValidity('请输入账号名称');
+      input.reportValidity();
+      return;
+    }
+    if (await runAccountAction(() => window.api.changeAccount('rename', { id: dialogTargetId, name }), refreshAccountView, '已重命名')) {
+      dialog.close();
+    }
+  });
+}
+
+/* 账号卡片事件委托：卡片是动态重建的，统一在容器上监听 */
+function bindAccountCards() {
+  const wrap = $('accountCards');
+  wrap.addEventListener('click', e => {
+    const btn = e.target.closest('[data-card-action]');
+    if (!btn) return;
+    const action = btn.dataset.cardAction;
+    const id = btn.dataset.id || accountId;
+    switch (action) {
+      case 'select':
+        if (id !== accountId) runAccountAction(() => window.api.changeAccount('select', id), applyAccount);
+        break;
+      case 'rename':
+        openAccountDialog(id);
+        break;
+      case 'remove':
+        confirmDialog('移除账号', `移除「${accountNameOf(id) === '系统' ? '该账号' : accountNameOf(id)}」及其本地数据？`, '移除')
+          .then(ok => { if (ok) runAccountAction(() => window.api.changeAccount('remove', { id }), applyAccount, '账号已移除'); });
+        break;
+      case 'login':
+        loginFromCard(id);
+        break;
+      case 'save-cookie': {
+        const str = cardEl(id)?.querySelector('.cookie-input')?.value.trim() || '';
+        if (!str) { toast('请先粘贴 Cookie', 'error'); break; }
+        if (id === accountId) {
+          runAccountAction(accId => window.api.saveCookie(str, accId), result => {
+            setCardCookieChip(accountId, result.loggedIn);
+            toast(`已保存 ${result.count} 个 Cookie`, 'success');
+          });
+        } else {
+          runAccountAction(accId => window.api.saveCookie(str, accId), result => {
+            setCardCookieChip(id, result.loggedIn);
+            toast(result.loggedIn ? `已保存 ${result.count} 个 Cookie` : 'Cookie 无效：缺少 sessionid', result.loggedIn ? 'success' : 'error');
+          }, '', id);
+        }
+        break;
+      }
+      case 'clear-cookie':
+        runAccountAction(accId => window.api.clearCookie(accId), applyAccount, 'Cookie 已清除', id);
+        break;
+      case 'fetch-users':
+        fetchUsers(id);
+        break;
+      case 'select-all':
+        if (id === accountId) {
+          els.userCheckList.querySelectorAll('input[type="checkbox"]').forEach(cb => { cb.checked = true; });
+          syncSelectedFromDom();
+        } else {
+          cardEl(id)?.querySelectorAll('.user-check-list input[type="checkbox"]').forEach(cb => { cb.checked = true; });
+          syncCardSelection(id);
+        }
+        break;
+      case 'select-none':
+        if (id === accountId) {
+          els.userCheckList.querySelectorAll('input[type="checkbox"]').forEach(cb => { cb.checked = false; });
+          syncSelectedFromDom();
+        } else {
+          cardEl(id)?.querySelectorAll('.user-check-list input[type="checkbox"]').forEach(cb => { cb.checked = false; });
+          syncCardSelection(id);
+        }
+        break;
+      case 'add-user':
+        if (id === accountId) addManualUsers(); else addCardUsers(id);
+        break;
+    }
+  });
+  // 好友勾选（事件委托，适配各账号卡片）
+  wrap.addEventListener('change', e => {
+    if (!e.target.matches('.user-check-list input[type="checkbox"]')) return;
+    const card = e.target.closest('.account-card');
+    const id = card?.dataset.id;
+    if (!id) return;
+    if (id === accountId) syncSelectedFromDom(); else syncCardSelection(id);
+  });
+  wrap.addEventListener('keydown', e => {
+    if (!e.target.classList?.contains('user-manual-input') || e.key !== 'Enter') return;
+    e.preventDefault();
+    const id = e.target.closest('.account-card')?.dataset.id || accountId;
+    if (id === accountId) addManualUsers(); else addCardUsers(id);
+  });
 }
 
 /* ---------------- Close dialog ---------------- */
@@ -397,6 +954,30 @@ function showNotice(title, text) {
   gsap.fromTo(els.noticeModal, { autoAlpha: 0 }, { autoAlpha: 1, duration: 0.2, ease: 'power2.out' });
   gsap.fromTo(els.noticeModal.querySelector('.modal'), { y: 14, scale: 0.97 }, { y: 0, scale: 1, duration: 0.26, ease: 'back.out(1.4)' });
   setTimeout(() => $('noticeOk').focus(), 60);
+}
+
+/* 应用内确认弹窗（替代原生 confirm） */
+function confirmDialog(title, text, okLabel = '确定') {
+  return new Promise(resolve => {
+    $('confirmTitle').textContent = title;
+    $('confirmText').textContent = text;
+    $('confirmOk').textContent = okLabel;
+    const modal = els.confirmModal;
+    modal.hidden = false;
+    gsap.fromTo(modal, { autoAlpha: 0 }, { autoAlpha: 1, duration: 0.2, ease: 'power2.out' });
+    gsap.fromTo(modal.querySelector('.modal'), { y: 14, scale: 0.97 }, { y: 0, scale: 1, duration: 0.26, ease: 'back.out(1.4)' });
+    const done = result => {
+      document.removeEventListener('keydown', onKey);
+      modal.hidden = true;
+      resolve(result);
+    };
+    const onKey = e => { if (e.key === 'Escape') done(false); };
+    document.addEventListener('keydown', onKey);
+    $('confirmOk').onclick = () => done(true);
+    $('confirmCancel').onclick = () => done(false);
+    modal.onclick = e => { if (e.target === modal) done(false); };
+    setTimeout(() => $('confirmOk').focus(), 60);
+  });
 }
 
 function hideNotice() {
@@ -464,8 +1045,77 @@ function applyTheme(theme) {
   else document.body.setAttribute('data-theme', theme);
 }
 
+/* 主题：应用内自定义下拉（原生 select 弹出层会超出窗口） */
+function syncThemeMenu() {
+  const triggerText = $('themeTriggerText');
+  const pop = $('themePop');
+  if (!triggerText || !pop) return;
+  const sel = els.setTheme;
+  triggerText.textContent = sel.options[sel.selectedIndex]?.text || '';
+  pop.querySelectorAll('.select-item').forEach(item => item.classList.toggle('active', item.dataset.value === sel.value));
+}
+
+function bindThemeMenu() {
+  const trigger = $('themeTrigger');
+  const pop = $('themePop');
+  if (!trigger || !pop) return;
+  [...els.setTheme.options].forEach(opt => {
+    const item = document.createElement('button');
+    item.type = 'button';
+    item.className = 'select-item';
+    item.dataset.value = opt.value;
+    item.textContent = opt.textContent;
+    pop.appendChild(item);
+  });
+  const setPop = open => {
+    pop.hidden = !open;
+    trigger.setAttribute('aria-expanded', String(open));
+  };
+  trigger.addEventListener('click', e => {
+    e.stopPropagation();
+    setPop(pop.hidden);
+  });
+  pop.addEventListener('click', e => {
+    const item = e.target.closest('.select-item');
+    if (!item) return;
+    if (item.dataset.value !== els.setTheme.value) {
+      els.setTheme.value = item.dataset.value;
+      els.setTheme.dispatchEvent(new Event('change'));
+    }
+    setPop(false);
+  });
+  document.addEventListener('click', e => {
+    if (!pop.hidden && !e.target.closest('#themeMenu')) setPop(false);
+  });
+  syncThemeMenu();
+}
+
 /* ---------------- Events ---------------- */
-function onEvent({ type, data }) {
+function onEvent(event) {
+  const { type, data, accountId: source } = event;
+  // 各账号引擎同时运行：日志全部进同一个日志流，用账号前缀区分
+  if (type === 'log') {
+    if (accountChanging || !accountId) { pendingEvents.push(event); return; }
+    addLog({ ...data, account: source ? accountNameOf(source) : '系统' });
+    return;
+  }
+  // 自动昵称识别对所有账号生效
+  if (type === 'account-renamed') {
+    if (data && data.id && data.name) {
+      for (const a of accountsCache) if (a.id === data.id) a.name = data.name;
+      if (lastState) for (const a of lastState.accounts) if (a.id === data.id) a.name = data.name;
+      const stateForRender = lastState || { accounts: accountsCache, id: accountId };
+      renderAccountPicker(stateForRender);
+      renderAccountCards(stateForRender);
+      renderTasksAccounts();
+    }
+    return;
+  }
+  if (source && (accountChanging || !accountId)) {
+    pendingEvents.push(event);
+    return;
+  }
+  if (source && source !== accountId) return;
   switch (type) {
     case 'close-request':
       showCloseModal(data);
@@ -476,8 +1126,14 @@ function onEvent({ type, data }) {
     case 'update-applied':
       toast(data && data.version ? `已打开 v${data.version} 下载页` : '已打开下载页', 'success');
       break;
-    case 'ready':
-      fillConfigForm(data && data.config);
+    case 'ready': {
+      const cfg = normalizeConfig(data && data.config);
+      if (taskAccountId === accountId) {
+        taskLoadedConfig = cfg;
+        fillTaskForm(cfg);
+        selectedTargets = String(cfg.targetUsernames || '').split('\n').map(u => u.trim()).filter(Boolean);
+        renderUserList();
+      }
       renderStats(data);
       setEngineStatus('injected');
       if (resumeNeeded) {
@@ -485,17 +1141,28 @@ function onEvent({ type, data }) {
         toast('上次任务已中断，请点击「立即发送」继续', 'error');
       }
       scheduleFetchUsers();
+      // 其他账号引擎也已就绪：静默预取各自好友列表
+      accountsCache.filter(a => a.id !== accountId && a.engineRunning).forEach(a => {
+        setTimeout(() => fetchUsers(a.id, true), 3500);
+      });
       break;
+    }
     case 'engine-status':
       setEngineStatus(data && data.status);
       break;
     case 'log':
-      addLog(data);
+      addLog({ ...data, account: source ? accountNameOf(source) : '系统' });
       break;
     case 'state':
       if (data) { snapshot.state = data.to; renderStats(snapshot); }
       break;
     case 'sent':
+      if (data?.sendHistory) {
+        sendHistory = data.sendHistory;
+        renderHeatmap();
+      }
+      refreshSnapshot();
+      break;
     case 'failed':
     case 'done':
       refreshSnapshot();
@@ -504,11 +1171,13 @@ function onEvent({ type, data }) {
     case 'notification':
       toast(data && (data.text || data.title) || '通知');
       break;
-    case 'login-done':
-      els.cookieInput.value = data && data.cookie ? data.cookie : '';
-      markCookie(true);
+    case 'login-done': {
+      const ta = cardEl(accountId)?.querySelector('.cookie-input');
+      if (ta) ta.value = data && data.cookie ? data.cookie : '';
+      setCardCookieChip(accountId, true);
       toast('登录成功，Cookie 已自动获取，正在启动引擎…', 'success');
       break;
+    }
     case 'error':
       toast((data && data.msg) || '错误', 'error');
       break;
@@ -517,6 +1186,8 @@ function onEvent({ type, data }) {
 
 /* ---------------- Buttons ---------------- */
 function bindButtons() {
+  bindAccountButtons();
+  bindAccountCards();
   document.querySelectorAll('.nav-item').forEach(btn => btn.addEventListener('click', () => navigate(btn.dataset.target)));
   els.closeModal.addEventListener('click', e => { if (e.target === els.closeModal) applyCloseChoice('cancel', false); });
   $('noticeOk').addEventListener('click', hideNotice);
@@ -528,42 +1199,10 @@ function bindButtons() {
     if (e.key === 'Escape' && !els.closeModal.hidden) applyCloseChoice('cancel', false);
   });
 
-  $('btnSaveCookie').addEventListener('click', async () => {
-    const str = els.cookieInput.value.trim();
-    if (!str) { toast('请先粘贴 Cookie', 'error'); return; }
-    const r = await window.api.saveCookie(str);
-    if (r && r.ok) { markCookie(true); toast(`已保存 ${r.count} 个 Cookie`, 'success'); }
-    else toast((r && r.reason) || '保存失败', 'error');
-  });
-  $('btnLogin').addEventListener('click', async () => {
-    toast('请在登录窗口扫码登录，成功后自动关闭…');
-    await window.api.startLogin();
-  });
-  $('btnClearCookie').addEventListener('click', async () => {
-    await window.api.clearCookie();
-    els.cookieInput.value = '';
-    markCookie(false);
-    toast('Cookie 已清除');
-  });
-
-  $('btnFetchUsers').addEventListener('click', () => fetchUsers());
-  $('btnSelectAll').addEventListener('click', () => {
-    els.userCheckList.querySelectorAll('input[type="checkbox"]').forEach(cb => { cb.checked = true; });
-    syncSelectedFromDom();
-  });
-  $('btnSelectNone').addEventListener('click', () => {
-    els.userCheckList.querySelectorAll('input[type="checkbox"]').forEach(cb => { cb.checked = false; });
-    syncSelectedFromDom();
-  });
-  $('btnAddUser').addEventListener('click', addManualUsers);
-  els.userManualInput.addEventListener('keydown', e => {
-    if (e.key === 'Enter') { e.preventDefault(); addManualUsers(); }
-  });
-
   $('btnSaveConfig').addEventListener('click', async () => {
-    syncSelectedFromDom();
+    const targets = taskAccountId === accountId ? selectedTargets : taskTargets;
     const cfg = {
-      targetUsernames: selectedTargets.join('\n'),
+      targetUsernames: targets.join('\n'),
       sendTime: els.cfgSendTime.value.trim() || '00:01:00',
       fireDays: parseInt(els.cfgFireDays.value, 10) || 0,
       maxRetryCount: Math.max(1, Math.min(20, parseInt(els.cfgMaxRetry.value, 10) || 3)),
@@ -574,38 +1213,30 @@ function bindButtons() {
       autoSendEnabled: els.cfgAutoSend.checked,
       configVersion: 5,
     };
-    const r = await cmd('setConfig', cfg);
-    if (r && !r.error) {
-      await window.api.secureSet('config', cfg);
-      toast('配置已保存并加密存储', 'success');
-      refreshSnapshot();
-    } else toast('保存失败：引擎未就绪', 'error');
+    await saveConfig(cfg, '配置已保存');
   });
 
-  const applySendMode = async () => {
+  const applySendMode = () => {
     const mode = els.cfgModeRandom.checked ? 'random' : 'sequential';
-    const cfg = normalizeConfig(await window.api.secureGet('config'));
-    cfg.multiUserMode = mode;
-    await window.api.secureSet('config', cfg);
-    await cmd('setConfig', { multiUserMode: mode });
-    toast(mode === 'random' ? '已切换为随机发送' : '已切换为顺序发送');
+    saveConfig({ multiUserMode: mode }, mode === 'random' ? '已切换为随机发送' : '已切换为顺序发送');
   };
   els.cfgModeSequential.addEventListener('change', applySendMode);
   els.cfgModeRandom.addEventListener('change', applySendMode);
 
-  $('btnToggleEngine').addEventListener('click', async () => {
-    const status = els.engineStatus.dataset.status;
-    if (['loading', 'injected', 'running'].includes(status)) {
-      await window.api.stopEngine();
-      setEngineStatus('stopped');
-    } else {
-      setEngineStatus('loading');
-      await window.api.startEngine();
-    }
+  $('btnToggleEngine').addEventListener('click', () => {
+    const running = ['loading', 'injected', 'running'].includes(els.engineStatus.dataset.status);
+    runAccountAction(id => running ? window.api.stopEngine(id) : window.api.startEngine(id), () => {
+      accountRevision++;
+      userFetchBusy = false;
+      if (running) setEngineStatus('stopped');
+      else setEngineStatus('loading');
+    });
   });
-  $('btnToggleAutoSend').addEventListener('click', async () => {
-    await cmd('toggleAutoSend');
-    refreshSnapshot();
+  $('btnToggleAutoSend').addEventListener('click', () => {
+    const autoSendEnabled = snapshot.autoSendEnabled === false;
+    els.cfgAutoSend.checked = autoSendEnabled;
+    // 控制台的快捷开关始终作用于当前运行的账号
+    saveConfig({ autoSendEnabled }, undefined, accountId);
   });
   $('btnTogglePause').addEventListener('click', async () => {
     await cmd(snapshot.paused ? 'resume' : 'pause');
@@ -613,13 +1244,9 @@ function bindButtons() {
   });
   $('btnSendNow').addEventListener('click', async () => {
     const btn = $('btnSendNow');
-    if (btn.disabled) return;
+    if (btn.disabled || accountChanging || !accountId) return;
+    const revision = accountRevision;
     btn.disabled = true;
-    if (resumeNeeded) {
-      resumeNeeded = false;
-      els.resumeBanner.hidden = true;
-      await window.api.secureSet('interruptedTask', false);
-    }
     toast('正在提交发送任务…');
     els.statState.textContent = '提交中';
     els.statState.style.color = 'var(--warning)';
@@ -649,7 +1276,7 @@ function bindButtons() {
   $('btnClearLog').addEventListener('click', clearLogView);
   $('btnExportLog').addEventListener('click', () => {
     const lines = [...els.log.querySelectorAll('.log-entry')]
-      .map(e => `${e.querySelector('.t').textContent} ${e.querySelector('[class^="lv-"]:not(.t)')?.textContent || ''}`)
+      .map(e => `${e.querySelector('.acct')?.textContent || ''} ${e.querySelector('.t').textContent} ${e.querySelector('[class^="lv-"]:not(.t)')?.textContent || ''}`)
       .join('\n');
     const blob = new Blob([lines], { type: 'text/plain' });
     const a = document.createElement('a');
@@ -681,10 +1308,19 @@ function bindButtons() {
     await window.api.setDebugMode(!els.setHeadless.checked);
     toast(els.setHeadless.checked ? '已切换为无头运行' : '引擎调试窗口已开启');
   });
+  bindThemeMenu();
   els.setTheme.addEventListener('change', async () => {
+    syncThemeMenu();
     applyTheme(els.setTheme.value);
     await window.api.secureSet('theme', els.setTheme.value);
     toast('主题已切换');
+  });
+  els.notifyMode.querySelectorAll('button').forEach(btn => {
+    btn.addEventListener('click', async () => {
+      els.notifyMode.querySelectorAll('button').forEach(b => b.classList.toggle('active', b === btn));
+      await window.api.secureSet('notifyMode', btn.dataset.value);
+      toast('通知设置已保存');
+    });
   });
   els.versionFoot.addEventListener('click', handleVersionClick);
   els.versionFoot.addEventListener('keydown', e => {
@@ -706,33 +1342,21 @@ function bindButtons() {
     toast('已取消，可点击左下角版本号再次打开');
   });
   $('btnResetData').addEventListener('click', async () => {
-    if (!confirm('确定清除本地数据吗？需要重新登录并重新选择好友。')) return;
-    await window.api.clearCookie();
-    await window.api.secureSet('config', {});
-    await window.api.secureSet('closeBehavior', { action: 'ask', remember: false });
-    await window.api.secureSet('lastTargetCount', null);
-    await window.api.secureSet('interruptedTask', false);
-    previousTargetCount = null;
-    startupValidationDone = false;
-    resumeNeeded = false;
-    els.resumeBanner.hidden = true;
-    availableUsers = [];
-    selectedTargets = [];
-    renderUserList();
-    els.cookieInput.value = '';
-    markCookie(false);
-    toast('本地数据已清除');
+    if (!await confirmDialog('清除本地数据', '清除当前账号的本地数据？需要重新登录并重新选择好友。', '清除')) return;
+    runAccountAction(id => window.api.clearCookie(id, true), applyAccount, '当前账号数据已清除');
   });
 }
 
 /* ---------------- Init ---------------- */
 async function init() {
   clearLogView();
-  renderUserList();
   window.api.onEvent(onEvent);
   // 版本号 + 是否有待处理的更新（启动弹窗，优先级最高）
   const bootState = await window.api.getState();
-  setVersion(bootState && bootState.version);
+  applyAccount(bootState);
+  pendingEvents.splice(0).forEach(onEvent);
+  if (bootState.engineRunning) restoreEngineStatus();
+  setVersion(bootState.version);
   if (bootState && bootState.update && bootState.update.version) {
     showUpdateModal({ ...bootState.update, local: bootState.version });
   }
@@ -748,21 +1372,16 @@ async function init() {
   const theme = await window.api.secureGet('theme');
   els.setTheme.value = theme || 'auto';
   applyTheme(els.setTheme.value);
+  syncThemeMenu();
+
+  const notifyMode = await window.api.secureGet('notifyMode');
+  const mode = notifyMode || 'all';
+  els.notifyMode.querySelectorAll('button').forEach(b => b.classList.toggle('active', b.dataset.value === mode));
 
   const autoStart = await window.api.secureGet('autoStartEngine');
   els.setAutoStart.checked = autoStart === null ? true : !!autoStart;
   const debugEngine = await window.api.secureGet('debugEngine');
   els.setHeadless.checked = debugEngine === null ? true : !debugEngine;
-  previousTargetCount = await window.api.secureGet('lastTargetCount');
-  resumeNeeded = !!(await window.api.secureGet('interruptedTask'));
-  els.resumeBanner.hidden = !resumeNeeded;
-
-  await refreshCookieState();
-  const savedConfig = await window.api.secureGet('config');
-  const initialConfig = normalizeConfig(savedConfig || DEFAULT_CONFIG);
-  fillConfigForm(initialConfig);
-  if (!savedConfig || savedConfig.configVersion !== 5) await window.api.secureSet('config', initialConfig);
-  await validateTargetCount();
 
   if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
     gsap.fromTo('.nav-item', { opacity: 0, x: 12 }, { opacity: 1, x: 0, duration: 0.35, stagger: 0.04, ease: 'power2.out' });

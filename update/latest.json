@@ -1,6 +1,6 @@
 {
-  "version": "5.3.3",
-  "changelog": "- 更新源新增 Gitee 镜像仓库（`@connect` 同步补上 `gitee.com` 与 `raw.giteeusercontent.com`）\n- 更新检查改为取版本最高的结果：不再被 CDN 旧缓存抢先误判「已是最新」，比本地新时仍然立即返回\n- 手机端与 Windows 内嵌页的适配层白名单同步放行 Gitee 两个域名（只读 GET、不带凭据）",
+  "version": "5.3.7",
+  "changelog": "- 主题下拉改为应用内浮层：不再超出窗口，列表可滚动，选中项高亮\n- 新增 4 个亮色主题：薄荷草绿 / 晴空天空蓝 / 柠檬奶油 / 薰衣草轻紫，各带专属贴纸与纹理\n- 所有原生确认框替换为应用内美化弹窗\n- 每个账号卡片都能独立获取/选择续火好友（使用各自引擎）\n- 多账号并行定时：同一时间点每个账号都会各自发送\n- 账号名自动获取抖音昵称，可重命名\n- 日志带 [账号名]/[系统] 前缀；系统通知三档设置\n- 账号卡片与任务侧栏支持折叠",
   "userscript": {
     "meta": "https://gcore.jsdelivr.net/gh/zk26/Douyin_FireHelper@main/update/DouyinFireHelper.meta.js",
     "install": "https://gcore.jsdelivr.net/gh/zk26/Douyin_FireHelper@main/DouyinFireHelper.user.js"
@@ -10,7 +10,7 @@
     "sha256": ""
   },
   "windows": {
-    "url": "https://github.com/zk26/Douyin_FireHelper/releases/download/v5.3.3/DOUyinghuohua-FireHelper-5.3.3-Windows-x64-Portable.exe",
-    "sha256": "2bf56a44a959c17029b897bb4c8b60ee190279aad4b23f8756454803ef85a8e1"
+    "url": "https://github.com/zk26/Douyin_FireHelper/releases/download/v5.3.7/DOUyinghuohua-FireHelper-5.3.7-Windows-x64-Portable.exe",
+    "sha256": "5ef26336237751e7f3ee8a0624d77b8b73c74cd8bdd7ba803e171ee72e5a80bd"
   }
 }

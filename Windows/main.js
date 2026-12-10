@@ -3,6 +3,7 @@
 const { app, BrowserWindow, BrowserView, ipcMain, session, shell, Notification, Tray, Menu, nativeImage, nativeTheme } = require('electron');
 const fs = require('fs');
 const path = require('path');
+const { randomUUID } = require('crypto');
 
 // 应用本身不需要打开任何外部链接，统一拦截自定义协议。
 // 唯一的例外：更新提示里「现在更新」要打开的下载页，由主进程按 URL 精确放行。
@@ -62,7 +63,6 @@ const TRAY_ICON = APP_ICON
   : nativeImage.createFromDataURL(`data:image/png;base64,${TRAY_ICON_B64}`);
 
 let uiWin = null;
-let engineWin = null;
 let loginWin = null;
 let loginView = null;
 let loginRect = null;
@@ -73,7 +73,16 @@ let tray = null;
 let injectionScript = null;
 let secureStore = null;
 let lastNotificationAt = 0;
-let engineTaskRunning = false;
+let engineTaskRunning = false; // 任一账号正在发送
+const engines = new Map();     // accountId -> { win, taskRunning }：每账号独立引擎，定时各自运行
+
+function refreshTaskRunningFlag() {
+  engineTaskRunning = [...engines.values()].some(entry => entry.taskRunning);
+}
+
+function engineName(id) {
+  return accounts().find(account => account.id === id)?.name || id;
+}
 
 // 预编译注入脚本（gm-shim + user.js 主体 + hookup）
 try {
@@ -90,10 +99,54 @@ try {
 // ------------------------------------------------------------------
 // 工具
 // ------------------------------------------------------------------
-function engineSession() { return session.fromPartition(ENGINE_PARTITION); }
+const ACCOUNT_KEYS = new Set(['cookie', 'config', 'lastTargetCount', 'interruptedTask']);
+let activeAccount = 'default';
+let accountQueue = Promise.resolve();
+let taskSubmitting = false;
 
-function sendToUI(type, data) {
-  if (uiWin && !uiWin.isDestroyed()) uiWin.webContents.send('ui:event', { type, data });
+function accounts() {
+  return secureStore.get('accounts', [{ id: 'default', name: '默认账号' }]);
+}
+
+function accountKey(key, id = activeAccount) {
+  return id === 'default' && ACCOUNT_KEYS.has(key) ? key : `account:${id}:${key}`;
+}
+
+function accountAction(action) {
+  const result = accountQueue.then(action);
+  accountQueue = result.catch(() => {});
+  return result;
+}
+
+function enginePartition(id = activeAccount) {
+  return id === 'default' ? ENGINE_PARTITION : `${ENGINE_PARTITION}-${id}`;
+}
+
+function engineSession(id = activeAccount) { return session.fromPartition(enginePartition(id)); }
+
+function sendToUI(type, data, accountId) {
+  if (uiWin && !uiWin.isDestroyed()) uiWin.webContents.send('ui:event', { type, data, accountId });
+}
+
+function recordSend(id = activeAccount) {
+  const now = new Date();
+  const key = accountKey('sendHistory', id);
+  const history = { ...secureStore.get(key, {}) };
+  const date = localDate(now);
+  const hours = (history[date] || Array(24).fill(0)).slice();
+  hours[now.getHours()]++;
+  history[date] = hours;
+  const cutoff = new Date(now);
+  cutoff.setDate(cutoff.getDate() - 6);
+  for (const day of Object.keys(history)) {
+    if (day < localDate(cutoff)) delete history[day];
+  }
+  secureStore.set(key, history);
+  return history;
+}
+
+function localDate(date) {
+  return [date.getFullYear(), date.getMonth() + 1, date.getDate()].map(n => String(n).padStart(2, '0')).join('-');
 }
 
 function parseCookies(str) {
@@ -109,27 +162,28 @@ function parseCookies(str) {
   return list;
 }
 
-async function getCookieString() {
-  const cookies = await engineSession().cookies.get({ url: DOUYIN_URL });
+async function getCookieString(id = activeAccount) {
+  const cookies = await engineSession(id).cookies.get({ url: DOUYIN_URL });
   return cookies.map(c => `${c.name}=${c.value}`).join('; ');
 }
 
-async function setCookieString(str) {
+async function setCookieString(str, id = activeAccount) {
   const list = parseCookies(str);
   if (!list.length) return { ok: false, count: 0, reason: '未解析到有效 cookie' };
+  const cookies = engineSession(id).cookies;
   let ok = 0;
   for (const c of list) {
     try {
-      await engineSession().cookies.set({ url: DOUYIN_URL, name: c.name, value: c.value });
+      await cookies.set({ url: DOUYIN_URL, name: c.name, value: c.value });
       ok++;
     } catch (e) { /* 单个失败忽略 */ }
   }
-  await engineSession().cookies.flushStore();
+  await cookies.flushStore();
   return { ok: ok > 0, count: ok };
 }
 
-async function clearCookies() {
-  const s = engineSession();
+async function clearCookies(id = activeAccount) {
+  const s = engineSession(id);
   const cookies = await s.cookies.get({ url: DOUYIN_URL });
   for (const c of cookies) {
     await s.cookies.remove(DOUYIN_URL, c.name);
@@ -138,81 +192,127 @@ async function clearCookies() {
 }
 
 // ------------------------------------------------------------------
-// 引擎窗口（调试模式下可见，并打开 DevTools）
+// 引擎窗口：每账号一个独立实例（各自 session / 各自定时调度，可同时运行）
 // ------------------------------------------------------------------
-function createEngineWindow() {
-  if (engineWin && !engineWin.isDestroyed()) return engineWin;
+function createEngineWindow(id) {
   const debugEngine = secureStore ? secureStore.get('debugEngine', false) : false;
-
-  engineWin = new BrowserWindow({
+  const win = new BrowserWindow({
     width: 1280,
     height: 800,
     show: debugEngine,
-    title: '抖音续火助手 · 引擎调试窗口',
+    title: `抖音续火助手 · 引擎调试窗口（${engineName(id)}）`,
     icon: APP_ICON || undefined,
     webPreferences: {
       preload: path.join(__dirname, 'preload-engine.js'),
       contextIsolation: true,
       nodeIntegration: false,
       backgroundThrottling: false,
-      partition: ENGINE_PARTITION,
+      partition: enginePartition(id),
     },
   });
 
-  engineWin.webContents.on('did-finish-load', injectCore);
-  engineWin.webContents.on('did-fail-load', (_e, code, desc, url) => {
+  win.webContents.on('did-finish-load', () => injectCore(win, id));
+  win.webContents.on('did-fail-load', (_e, code, desc, url) => {
     // -3 = ERR_ABORTED（正常跳转/重载），忽略
-    if (code !== -3) sendToUI('engine-status', { status: 'load-failed', code, desc, url });
+    if (code !== -3) sendToUI('engine-status', { status: 'load-failed', code, desc, url }, id);
   });
-  engineWin.webContents.on('render-process-gone', (_e, details) => {
-    sendToUI('engine-status', { status: 'crashed', details });
+  win.webContents.on('render-process-gone', (_e, details) => {
+    sendToUI('engine-status', { status: 'crashed', details }, id);
   });
-  engineWin.on('closed', () => { engineWin = null; });
+  win.on('closed', () => {
+    const entry = engines.get(id);
+    if (entry && entry.win === win) engines.delete(id);
+    refreshTaskRunningFlag();
+  });
 
-  return engineWin;
+  return win;
 }
 
-async function injectCore() {
-  if (!engineWin || engineWin.isDestroyed() || !injectionScript) return;
+// 自动获取抖音账号昵称：未手动重命名过的账号用昵称做默认名，重命名过则尊重用户命名
+async function autoFillAccountName(win, id) {
   try {
-    await engineWin.webContents.executeJavaScript(injectionScript, true);
-    sendToUI('engine-status', { status: 'injected' });
-    const debugEngine = secureStore ? secureStore.get('debugEngine', false) : false;
-    if (debugEngine) {
-      engineWin.show();
-      engineWin.webContents.openDevTools({ mode: 'detach' });
-      sendToUI('log', { level: 'INFO', msg: '引擎调试窗口已打开', time: new Date().toLocaleTimeString('zh-CN', { hour12: false }) });
+    const raw = await win.webContents.executeJavaScript(`(async () => {
+      try {
+        const r = await fetch('https://www.douyin.com/passport/account/info/v2/?device_platform=webapp', { credentials: 'include', headers: { accept: 'application/json' } });
+        const d = await r.json();
+        const u = (d && d.data) || {};
+        return u.screen_name || u.nickname || u.name || '';
+      } catch (e) { return ''; }
+    })()`, true);
+    const nick = String(raw || '').trim().slice(0, 32);
+    if (!nick) return;
+    const list = accounts();
+    const acc = list.find(account => account.id === id);
+    if (!acc || acc.autoNamed === false || acc.name === nick) return;
+    secureStore.set('accounts', list.map(account => account.id === id ? { ...account, name: nick } : account));
+    sendToUI('account-renamed', { id, name: nick }, id);
+    sendToUI('log', { level: 'INFO', msg: `已自动识别账号昵称「${nick}」` }, id);
+  } catch (e) { /* 旁路功能：失败静默 */ }
+}
+
+async function injectCore(win, id) {  if (!win || win.isDestroyed() || !injectionScript) return;
+  const saved = secureStore.get(accountKey('config', id), null);
+  const pendingKey = accountKey('pendingConfig', id);
+  const pending = secureStore.get(pendingKey, null);
+  const settings = JSON.stringify({ saved, pending });
+  const seed = `(() => {
+    if (location.origin !== ${JSON.stringify(DOUYIN_URL)}) return;
+    const { saved, pending } = ${settings};
+    const key = '__dfh_gm__:userConfig';
+    const existing = localStorage.getItem(key);
+    if (pending || (!existing && saved)) {
+      localStorage.setItem(key, JSON.stringify({ ...(existing ? JSON.parse(existing) : saved), ...pending }));
+      if (pending && Object.hasOwn(pending, 'fireDays')) {
+        localStorage.setItem('__dfh_gm__:fireDays', JSON.stringify(pending.fireDays));
+      }
+    }
+  })();`;
+  try {
+    if (new URL(win.webContents.getURL()).origin !== DOUYIN_URL) return;
+    const injected = await win.webContents.executeJavaScript(`if (location.origin === ${JSON.stringify(DOUYIN_URL)}) {\n${seed}\n${injectionScript}\ntrue; }`, true);
+    if (!injected || win.isDestroyed()) return;
+    if (pending && secureStore.get(pendingKey) === pending) secureStore.del(pendingKey);
+    sendToUI('engine-status', { status: 'injected' }, id);
+    autoFillAccountName(win, id);
+    if (secureStore.get('debugEngine', false)) {
+      win.show();
+      win.webContents.openDevTools({ mode: 'detach' });
     }
   } catch (e) {
-    sendToUI('engine-status', { status: 'inject-failed', error: String(e) });
+    if (!win.isDestroyed()) sendToUI('engine-status', { status: 'inject-failed', error: String(e) }, id);
   }
 }
 
-async function engineCommand(cmd, args) {
-  if (!engineWin || engineWin.isDestroyed()) return { error: '引擎未启动' };
+async function engineCommand(cmd, args, id = activeAccount) {
+  const entry = engines.get(id);
+  if (!entry || !entry.win || entry.win.isDestroyed()) return { error: '引擎未启动' };
   const argsJson = args === undefined ? 'undefined' : JSON.stringify(args);
   const code = `(window.__dfhCommand && window.__dfhCommand(${JSON.stringify(cmd)}, ${argsJson})) || null`;
   try {
-    return await engineWin.webContents.executeJavaScript(code, true);
+    return await entry.win.webContents.executeJavaScript(code, true);
   } catch (e) {
     return { error: String(e) };
   }
 }
 
-async function startEngine() {
-  engineSession().setUserAgent(CHROME_UA);
-  const win = createEngineWindow();
-  sendToUI('engine-status', { status: 'loading' });
-  await win.loadURL(CHAT_URL);
+function startEngine(id = activeAccount) {
+  if (engines.has(id)) return;
+  if (!accounts().some(account => account.id === id)) return;
+  engineSession(id).setUserAgent(CHROME_UA);
+  const win = createEngineWindow(id);
+  engines.set(id, { win, taskRunning: false });
+  sendToUI('engine-status', { status: 'loading' }, id);
+  win.loadURL(CHAT_URL).catch(() => {});
 }
 
-function stopEngine() {
-  engineTaskRunning = false;
-  if (engineWin && !engineWin.isDestroyed()) {
-    engineWin.destroy();
-    engineWin = null;
+function stopEngine(id = activeAccount) {
+  const entry = engines.get(id);
+  if (entry && entry.win && !entry.win.isDestroyed()) {
+    entry.win.destroy();
+    engines.delete(id);
   }
-  sendToUI('engine-status', { status: 'stopped' });
+  refreshTaskRunningFlag();
+  sendToUI('engine-status', { status: 'stopped' }, id);
 }
 
 // ------------------------------------------------------------------
@@ -244,7 +344,7 @@ function startLogin() {
   // 避免 <webview> 在 flex 布局下 guest 视口卡在初始尺寸的问题
   loginView = new BrowserView({
     webPreferences: {
-      partition: ENGINE_PARTITION,
+      partition: enginePartition(),
       contextIsolation: true,
       nodeIntegration: false,
     },
@@ -286,7 +386,11 @@ function startLogin() {
     if (!loginViewExpanded) sendLoginStatus('error');
   }, 20000);
 
+  const win = loginWin;
+  const id = activeAccount;
   loginWin.on('closed', () => {
+    clearInterval(timer);
+    clearTimeout(loginLoadWatchdog);
     if (loginView) {
       if (!loginView.webContents.isDestroyed()) loginView.webContents.close();
       loginView = null;
@@ -294,20 +398,17 @@ function startLogin() {
     loginWin = null;
   });
 
-  // 登录成功后自动关闭窗口，并启动引擎以便立即获取好友列表
-  const timer = setInterval(async () => {
-    if (!loginWin || loginWin.isDestroyed()) { clearInterval(timer); return; }
-    try {
-      const cookies = await engineSession().cookies.get({ url: DOUYIN_URL });
-      if (cookies.some(c => c.name === 'sessionid' && c.value)) {
-        clearInterval(timer);
-        const str = await getCookieString();
-        if (secureStore) secureStore.set('cookie', str);
-        sendToUI('login-done', { cookie: str });
-        if (loginWin && !loginWin.isDestroyed()) loginWin.close();
-        startEngine();
-      }
-    } catch (e) { /* ignore */ }
+  const timer = setInterval(() => {
+    accountAction(async () => {
+      if (win !== loginWin || id !== activeAccount) return;
+      const str = await getCookieString();
+      if (win !== loginWin || !hasLoginCookie(str)) return;
+      secureStore.set(accountKey('cookie', id), str);
+      sendToUI('login-done', { cookie: str }, id);
+      win.close();
+      stopEngine(id);
+      startEngine(id);
+    }).catch(() => {});
   }, 1200);
 }
 
@@ -320,7 +421,7 @@ function createUIWindow() {
     height: 760,
     minWidth: 760,
     minHeight: 600,
-    title: '抖音续火助手 v5.3.3',
+    title: '抖音续火助手 v5.3.7',
     icon: APP_ICON || undefined,
     backgroundColor: nativeTheme.shouldUseDarkColors ? '#0d0d1a' : '#f5f6fa',
     autoHideMenuBar: true,
@@ -353,7 +454,7 @@ function createUIWindow() {
 
 function createTray() {
   tray = new Tray(TRAY_ICON);
-  tray.setToolTip('抖音续火助手 v5.3.3');
+  tray.setToolTip('抖音续火助手 v5.3.7');
   const menu = Menu.buildFromTemplate([
     { label: '打开主界面', click: () => { if (!uiWin || uiWin.isDestroyed()) createUIWindow(); else { uiWin.show(); uiWin.focus(); } } },
     { type: 'separator' },
@@ -496,23 +597,135 @@ async function runUpdateCheck() {
 // ------------------------------------------------------------------
 // IPC（渲染进程 → 主进程）
 // ------------------------------------------------------------------
-ipcMain.handle('get-state', async () => ({
-  cookie: await getCookieString(),
-  engineRunning: !!(engineWin && !engineWin.isDestroyed()),
-  version: app.getVersion(),
-  update: pendingUpdate,
+function hasLoginCookie(str) {
+  return parseCookies(str).some(cookie => cookie.name === 'sessionid' && cookie.value);
+}
+
+async function restoreCookie(id = activeAccount) {
+  const saved = secureStore.get(accountKey('cookie', id), '');
+  if (saved && !hasLoginCookie(await getCookieString(id))) await setCookieString(saved, id);
+}
+
+async function getAccountState() {
+  const { id, name } = accounts().find(account => account.id === activeAccount);
+  const cookie = await getCookieString(id);
+  // 每个账号带上自己的登录/引擎状态，账号页多卡片与任务页分项按此渲染
+  const accountsInfo = accounts().map(account => {
+    const saved = account.id === activeAccount ? cookie : secureStore.get(accountKey('cookie', account.id), '');
+    const cfg = account.id === activeAccount ? secureStore.get(accountKey('config'), null) : secureStore.get(accountKey('config', account.id), null);
+    return {
+      id: account.id, name: account.name, cookie: saved, loggedIn: hasLoginCookie(saved),
+      engineRunning: engines.has(account.id),
+      targets: String((cfg && cfg.targetUsernames) || '').split('\n').map(s => s.trim()).filter(Boolean),
+    };
+  });
+  return {
+    accounts: accountsInfo, id, name, cookie, loggedIn: hasLoginCookie(cookie),
+    engineRunning: engines.has(id),
+    config: secureStore.get(accountKey('config'), null),
+    sendHistory: secureStore.get(accountKey('sendHistory'), {}),
+    lastTargetCount: secureStore.get(accountKey('lastTargetCount'), null),
+    interruptedTask: secureStore.get(accountKey('interruptedTask'), false),
+    version: app.getVersion(), update: pendingUpdate,
+  };
+}
+
+const accountBusy = () => engineTaskRunning || taskSubmitting || !!loginWin;
+const busyResult = () => ({ error: '请先结束当前任务或关闭登录窗口' });
+
+ipcMain.handle('get-state', () => accountAction(getAccountState));
+ipcMain.handle('account-change', (_e, action, value) => accountAction(async () => {
+  const payload = value && typeof value === 'object' ? value : null;
+  const rawName = payload ? payload.name : value;
+  const name = typeof rawName === 'string' ? rawName.trim().slice(0, 32) : '';
+  const targetId = payload ? payload.id : (typeof value === 'string' ? value : null);
+  let list = accounts();
+
+  if (action === 'rename') {
+    if (!name || !targetId || !list.some(account => account.id === targetId)) return { error: '请填写账号名称' };
+    // 手动重命名后，不再被自动识别的昵称覆盖
+    secureStore.set('accounts', list.map(account => account.id === targetId ? { ...account, name, autoNamed: false } : account));
+    return getAccountState();
+  }
+  if (action === 'add') {
+    if (accountBusy()) return busyResult();
+    // 不用用户填写名字：先占位，登录引擎就绪后自动用抖音昵称命名
+    const used = new Set(list.map(account => account.name));
+    let name2 = '新账号';
+    for (let i = 2; used.has(name2); i++) name2 = `新账号${i}`;
+    secureStore.set('accounts', [...list, { id: randomUUID(), name: name2, autoNamed: true }]);
+    return getAccountState();
+  }
+  if (action === 'remove') {
+    if (!targetId || list.length <= 1 || !list.some(account => account.id === targetId)) return { error: '至少保留一个账号' };
+    if (targetId === activeAccount && accountBusy()) return busyResult();
+    stopEngine(targetId);
+    await engineSession(targetId).clearStorageData();
+    for (const key of [...ACCOUNT_KEYS, 'pendingConfig', 'sendHistory']) secureStore.del(accountKey(key, targetId));
+    list = list.filter(account => account.id !== targetId);
+    secureStore.set('accounts', list);
+    if (targetId === activeAccount) {
+      activeAccount = list[0].id;
+      secureStore.set('activeAccount', activeAccount);
+      await restoreCookie(activeAccount);
+    }
+    return getAccountState();
+  }
+  if (action === 'select') {
+    const next = list.find(account => account.id === targetId);
+    if (!next) return { error: '账号不存在' };
+    if (next.id !== activeAccount) {
+      // 各账号引擎独立常驻，切换只换 UI 上下文，不打断其他账号的定时任务
+      activeAccount = next.id;
+      secureStore.set('activeAccount', activeAccount);
+    }
+    return getAccountState();
+  }
+  return { error: '未知操作' };
 }));
-ipcMain.handle('save-cookie', async (_e, str) => {
-  const r = await setCookieString(str);
-  if (r.ok && secureStore) secureStore.set('cookie', str);
-  return r;
-});
-ipcMain.handle('get-cookie', () => getCookieString());
-ipcMain.handle('clear-cookie', async () => {
-  await clearCookies();
-  if (secureStore) secureStore.del('cookie');
-  return true;
-});
+ipcMain.handle('save-cookie', (_e, str, id) => accountAction(async () => {
+  const target = id || activeAccount;
+  if (target !== activeAccount) {
+    // 非当前账号：只写入加密存储 + 拉起该账号自己的引擎，不影响当前账号
+    const list = parseCookies(str);
+    const ok = hasLoginCookie(str);
+    if (ok) {
+      secureStore.set(accountKey('cookie', target), list.map(c => `${c.name}=${c.value}`).join('; '));
+      if (secureStore.get('autoStartEngine', true)) startEngine(target);
+    }
+    return { ok, count: list.length, loggedIn: ok };
+  }
+  if (accountBusy()) return busyResult();
+  const r = await setCookieString(str, target);
+  if (r.ok) {
+    secureStore.set(accountKey('cookie', target), await getCookieString(target));
+    if (hasLoginCookie(await getCookieString(target)) && secureStore.get('autoStartEngine', true)) {
+      stopEngine(target);
+      startEngine(target);
+    }
+  }
+  return { ...r, loggedIn: hasLoginCookie(await getCookieString(target)) };
+}));
+ipcMain.handle('get-cookie', () => accountAction(getCookieString));
+ipcMain.handle('clear-cookie', (_e, id, reset) => accountAction(async () => {
+  const target = id || activeAccount;
+  if (target !== activeAccount) {
+    // 非当前账号：删除凭证并停掉该账号引擎
+    stopEngine(target);
+    secureStore.del(accountKey('cookie', target));
+    return getAccountState();
+  }
+  if (accountBusy()) return busyResult();
+  stopEngine(target);
+  if (reset) {
+    await engineSession(target).clearStorageData();
+    for (const key of [...ACCOUNT_KEYS, 'pendingConfig', 'sendHistory']) secureStore.del(accountKey(key, target));
+  } else {
+    await clearCookies(target);
+    secureStore.del(accountKey('cookie', target));
+  }
+  return getAccountState();
+}));
 // 渲染层上报登录卡片区域 → BrowserView 按此定位（展开前只记录，展开后即时生效）
 ipcMain.on('login-rect', (_e, r) => {
   loginRect = {
@@ -544,26 +757,56 @@ ipcMain.handle('login-retry', () => {
   }, 20000);
   loginView.webContents.loadURL(LOGIN_PAGE_URL);
 });
-ipcMain.handle('start-login', () => startLogin());
-ipcMain.handle('finish-login', () => getCookieString());
-ipcMain.handle('start-engine', () => startEngine());
-ipcMain.handle('stop-engine', () => stopEngine());
-ipcMain.handle('engine-command', (_e, cmd, args) => engineCommand(cmd, args));
-ipcMain.handle('store-get', (_e, key) => (secureStore ? secureStore.get(key, null) : null));
-ipcMain.handle('store-set', (_e, key, value) => {
-  if (secureStore) secureStore.set(key, value);
-  return true;
+ipcMain.handle('start-login', (_e, id) => accountAction(() => {
+  if (id !== activeAccount || engineTaskRunning || taskSubmitting) return busyResult();
+  startLogin();
+  return { ok: true };
+}));
+ipcMain.handle('finish-login', () => accountAction(getCookieString));
+ipcMain.handle('start-engine', (_e, id) => accountAction(() => startEngine(id)));
+ipcMain.handle('stop-engine', (_e, id) => accountAction(() => stopEngine(id)));
+ipcMain.handle('engine-command', async (_e, cmd, args, id) => {
+  const target = id || activeAccount;
+  // 发送任务只允许当前账号；查询类命令（getUserList 等）任意账号引擎均可
+  if (cmd === 'start' && target !== activeAccount) return { error: '仅当前账号可启动发送任务' };
+  if (cmd === 'start') {
+    if (taskSubmitting) return busyResult();
+    taskSubmitting = true;
+    try { return await engineCommand(cmd, args, target); }
+    finally { taskSubmitting = false; }
+  }
+  return engineCommand(cmd, args, target);
+});
+ipcMain.handle('save-account-config', (_e, id, patch) => accountAction(async () => {
+  const target = id || activeAccount;
+  const key = accountKey('config', target);
+  const pendingKey = accountKey('pendingConfig', target);
+  const pending = { ...secureStore.get(pendingKey, null), ...patch };
+  secureStore.set(key, { ...secureStore.get(key, null), ...patch });
+  secureStore.set(pendingKey, pending);
+  // 引擎只绑定当前账号：非当前账号仅落盘，待其成为当前账号启动引擎时生效
+  if (target !== activeAccount) return { ok: true, synced: false };
+  const result = await engineCommand('setConfig', pending, target);
+  const synced = result === true;
+  if (synced && secureStore.get(pendingKey) === pending) secureStore.del(pendingKey);
+  return { ok: true, synced };
+}));
+ipcMain.handle('store-get', (_e, key, id) => secureStore.get(ACCOUNT_KEYS.has(key) ? accountKey(key, id) : key, null));
+ipcMain.handle('store-set', (_e, key, value, id) => {
+  if (ACCOUNT_KEYS.has(key) && id !== activeAccount) return false;
+  return secureStore.set(ACCOUNT_KEYS.has(key) ? accountKey(key, id) : key, value);
 });
 ipcMain.handle('set-debug-mode', (_e, enabled) => {
   const value = !!enabled;
   if (secureStore) secureStore.set('debugEngine', value);
-  if (engineWin && !engineWin.isDestroyed()) {
+  for (const [, entry] of engines) {
+    if (!entry.win || entry.win.isDestroyed()) continue;
     if (value) {
-      engineWin.show();
-      engineWin.webContents.openDevTools({ mode: 'detach' });
+      entry.win.show();
+      entry.win.webContents.openDevTools({ mode: 'detach' });
     } else {
-      engineWin.webContents.closeDevTools();
-      engineWin.hide();
+      entry.win.webContents.closeDevTools();
+      entry.win.hide();
     }
   }
   return true;
@@ -580,15 +823,19 @@ ipcMain.handle('close-action', (_e, action, remember) => {
   return true;
 });
 
-// 引擎窗口事件 → 校验后转发给 UI
+// 引擎窗口事件 → 按窗口找到所属账号，校验后转发给 UI
 const ALLOWED_ENGINE_EVENTS = new Set(['ready', 'log', 'state', 'sent', 'failed', 'done', 'error', 'store', 'notification', 'pressEnter']);
-ipcMain.on('engine:event', async (_e, payload) => {
+ipcMain.on('engine:event', async (event, payload) => {
+  const entryId = [...engines].find(([, entry]) => entry.win && !entry.win.isDestroyed() && entry.win.webContents === event.sender)?.[0];
+  if (!entryId) return;
+  const entry = engines.get(entryId);
+  if (event.senderFrame !== event.sender.mainFrame || !event.senderFrame.url.startsWith(`${DOUYIN_URL}/`)) return;
   const { ev, json } = payload || {};
   if (!ALLOWED_ENGINE_EVENTS.has(ev) || typeof json !== 'string' || json.length > 20000) return;
   if (ev === 'pressEnter') {
-    if (engineWin && !engineWin.isDestroyed()) {
+    if (entry.win && !entry.win.isDestroyed()) {
       const debugEngine = secureStore ? secureStore.get('debugEngine', false) : false;
-      const wc = engineWin.webContents;
+      const wc = entry.win.webContents;
       if (!debugEngine) {
         // 无头模式：用 CDP 发送真实键盘事件，避免为发消息弹出浏览器窗口
         try {
@@ -603,8 +850,8 @@ ipcMain.on('engine:event', async (_e, payload) => {
         } catch (err) { /* fall through */ }
       }
       try {
-        engineWin.show();
-        engineWin.focus();
+        entry.win.show();
+        entry.win.focus();
         wc.focus();
         wc.sendInputEvent({ type: 'keyDown', keyCode: 'Enter' });
         wc.sendInputEvent({ type: 'char', keyCode: 'Enter' });
@@ -616,23 +863,42 @@ ipcMain.on('engine:event', async (_e, payload) => {
   let data = null;
   try { data = JSON.parse(json); } catch (err) { return; }
 
-  if (ev === 'ready') engineTaskRunning = !!(data && ['SearchingUser', 'SendMessage'].includes(data.state));
-  if (ev === 'state') engineTaskRunning = !!(data && ['SearchingUser', 'SendMessage'].includes(data.to));
-  if (ev === 'done') engineTaskRunning = false;
+  if (ev === 'sent') data = { ...data, sendHistory: recordSend(entryId) };
+  if (ev === 'ready' && data?.config && !secureStore.get(accountKey('pendingConfig', entryId), null)) {
+    secureStore.set(accountKey('config', entryId), data.config);
+  }
+  if (ev === 'store' && data?.key === 'userConfig' && data.value && !secureStore.get(accountKey('pendingConfig', entryId), null)) {
+    secureStore.set(accountKey('config', entryId), data.value);
+  }
+  if (ev === 'ready') entry.taskRunning = !!(data && ['SearchingUser', 'SendMessage'].includes(data.state));
+  if (ev === 'state') entry.taskRunning = !!(data && ['SearchingUser', 'SendMessage'].includes(data.to));
+  if (ev === 'done') entry.taskRunning = false;
+  refreshTaskRunningFlag();
+
+  // 「全部完成通知」模式：任务成功收尾时由主进程发系统通知
+  if (ev === 'done' && data && data.status === 'success' && secureStore.get('notifyMode', 'all') === 'done') {
+    try {
+      new Notification({ title: '抖音续火助手', body: `「${engineName(entryId)}」今日续火全部完成`, silent: false }).show();
+    } catch (err) { /* ignore */ }
+  }
 
   // 「休息时更新」：开跑就暂停空闲计时，跑完立刻更新
   if (engineTaskRunning && updateDeferred) clearTimeout(updateIdleTimer);
-  if (ev === 'done' && updateDeferred && pendingUpdate) applyUpdate('续火任务已完成');
+  if (ev === 'done' && !engineTaskRunning && updateDeferred && pendingUpdate) applyUpdate('续火任务已完成');
 
   if (ev === 'notification') {
-    const now = Date.now();
-    if (now - lastNotificationAt < 10000) return;
-    lastNotificationAt = now;
-    try {
-      new Notification({ title: String(data.title || '抖音续火助手').slice(0, 64), body: String(data.text || '').slice(0, 200), silent: false }).show();
-    } catch (err) { /* ignore */ }
+    // 通知模式：none=不通知 / done=仅全部完成 / all=每次成功发送（默认，沿用原行为）
+    const mode = secureStore.get('notifyMode', 'all');
+    if (mode === 'all') {
+      const now = Date.now();
+      if (now - lastNotificationAt < 10000) return;
+      lastNotificationAt = now;
+      try {
+        new Notification({ title: String(data.title || '抖音续火助手').slice(0, 64), body: String(data.text || '').slice(0, 200), silent: false }).show();
+      } catch (err) { /* ignore */ }
+    }
   }
-  sendToUI(ev, data);
+  sendToUI(ev, data, entryId);
 });
 
 // ------------------------------------------------------------------
@@ -766,14 +1032,18 @@ if (!gotLock) {
     // 上次已发现但没处理的更新（用户点了取消/休息时更新）：重启后依然能在底栏找回
     const savedPending = secureStore.get('pendingUpdate', null);
     if (savedPending && savedPending.version && savedPending.url) rememberPending(savedPending);
-    const savedCookie = secureStore.get('cookie', '');
-    if (savedCookie) {
-      const cookies = await engineSession().cookies.get({ url: DOUYIN_URL });
-      if (!cookies.some(c => c.name === 'sessionid' && c.value)) await setCookieString(savedCookie);
+    const savedAccount = secureStore.get('activeAccount', 'default');
+    activeAccount = (accounts().find(account => account.id === savedAccount) || accounts()[0]).id;
+    // 为所有已登录账号拉起引擎：各账号定时任务独立运行，同一时间点都会发送
+    const autoStart = secureStore.get('autoStartEngine', true);
+    for (const account of accounts()) {
+      if (hasLoginCookie(secureStore.get(accountKey('cookie', account.id), ''))) {
+        await restoreCookie(account.id);
+        if (autoStart) startEngine(account.id);
+      }
     }
     createUIWindow();
     createTray();
-    if (secureStore.get('autoStartEngine', true)) setTimeout(() => startEngine(), 800);
     setTimeout(() => { runUpdateCheck(); }, 4000);
   });
 

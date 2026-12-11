@@ -222,14 +222,18 @@ function changelogFor(version) {
 function windowsArtifact(version) {
   const distDir = path.join(ROOT, 'Windows', 'dist');
   if (!fs.existsSync(distDir)) return null;
+  // 本地产物固定为「抖音续火助手.exe」（无版本号）；兼容旧命名
+  const fixed = path.join(distDir, '抖音续火助手.exe');
+  if (fs.existsSync(fixed)) return { name: '抖音续火助手.exe', file: fixed };
   const re = new RegExp(`-${version.replace(/\./g, '\\.')}-便携版-x64\\.exe$`);
   const name = fs.readdirSync(distDir).find((f) => re.test(f));
   return name ? { name, file: path.join(distDir, name) } : null;
 }
 
-// Release 资源名沿用既有的 ASCII 约定：Windows 控制台编码会吞掉中文文件名，
-// 本地构建产物仍用中文名，sha256 取本地文件，直链用这里的约定名
-const releaseAssetName = (version) => `DOUyinghuohua-FireHelper-${version}-Windows-x64-Portable.exe`;
+// 本地产物固定「抖音续火助手.exe」（中文、无版本号）。
+// GitHub Release 会强制改写非 ASCII 资产名（实测变 default.exe），
+// 所以线上资产用与之对应的简短英文名，下载链接由 latest.json 提供。
+const releaseAssetName = () => 'DouyinFireHelper.exe';
 
 function releaseDownloadUrl(version, name) {
   return `https://github.com/${GITHUB.owner}/${GITHUB.repo}/releases/download/v${version}/${encodeURIComponent(name)}`;
@@ -251,7 +255,7 @@ function writeLatest(version) {
     },
     android: { url: githubReleasePage(), sha256: keepHash('android') },
     windows: artifact
-      ? { url: releaseDownloadUrl(version, releaseAssetName(version)), sha256: crypto.createHash('sha256').update(fs.readFileSync(artifact.file)).digest('hex') }
+      ? { url: releaseDownloadUrl(version, releaseAssetName()), sha256: crypto.createHash('sha256').update(fs.readFileSync(artifact.file)).digest('hex') }
       : { url: githubReleasePage(), sha256: keepHash('windows') },
   };
   const text = JSON.stringify(payload, null, 2) + '\n';

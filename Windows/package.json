@@ -42,7 +42,7 @@
       "target": [
         { "target": "portable", "arch": ["x64"] }
       ],
-      "artifactName": "${productName}-${version}-便携版-${arch}.${ext}",
+      "artifactName": "${productName}.${ext}",
       "signAndEditExecutable": false
     }
   }

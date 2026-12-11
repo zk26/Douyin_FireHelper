@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Typeface
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -50,9 +51,11 @@ class MainActivity : AppCompatActivity() {
     private lateinit var navOverview: LinearLayout
     private lateinit var navConfig: LinearLayout
     private lateinit var navLog: LinearLayout
+    private lateinit var navAbout: LinearLayout
     private lateinit var pageOverview: View
     private lateinit var pageConfig: View
     private lateinit var pageLog: View
+    private lateinit var pageAbout: View
 
     private lateinit var btnEngine: TextView
     private lateinit var btnPause: TextView
@@ -130,6 +133,7 @@ class MainActivity : AppCompatActivity() {
 
         showCookieMasked()
         footVersion.text = "v${versionName()} · 抖音续火助手"
+        findViewById<TextView>(R.id.about_version).text = "版本 v${versionName()} · Android"
 
         // 没 Cookie 时直接把用户带到配置页，减少一次猜测
         if (ConfigStore.getCookie(this).isBlank()) {
@@ -168,9 +172,11 @@ class MainActivity : AppCompatActivity() {
         navOverview = findViewById(R.id.nav_overview)
         navConfig = findViewById(R.id.nav_config)
         navLog = findViewById(R.id.nav_log)
+        navAbout = findViewById(R.id.nav_about)
         pageOverview = findViewById(R.id.page_overview)
         pageConfig = findViewById(R.id.page_config)
         pageLog = findViewById(R.id.page_log)
+        pageAbout = findViewById(R.id.page_about)
 
         btnEngine = findViewById(R.id.btn_engine)
         btnPause = findViewById(R.id.btn_pause)
@@ -205,6 +211,10 @@ class MainActivity : AppCompatActivity() {
         navOverview.setOnClickListener { selectTab(0) }
         navConfig.setOnClickListener { selectTab(1) }
         navLog.setOnClickListener { selectTab(2) }
+        navAbout.setOnClickListener { selectTab(3) }
+
+        findViewById<View>(R.id.btn_homepage).setOnClickListener { openUrl("https://www.ikee002.top/") }
+        findViewById<View>(R.id.btn_opensource).setOnClickListener { openUrl("https://github.com/zk26/Douyin_FireHelper") }
 
         btnEngine.setOnClickListener { toggleEngine() }
         btnPause.setOnClickListener { togglePause() }
@@ -347,10 +357,10 @@ class MainActivity : AppCompatActivity() {
     // ---------------- 底部导航切换 ----------------
     private fun selectTab(index: Int, animate: Boolean = true) {
         currentTab = index
-        val pages = arrayOf(pageOverview, pageConfig, pageLog)
-        val navs = arrayOf(navOverview, navConfig, navLog)
-        val iconIds = intArrayOf(R.id.nav_icon_overview, R.id.nav_icon_config, R.id.nav_icon_log)
-        val labelIds = intArrayOf(R.id.nav_label_overview, R.id.nav_label_config, R.id.nav_label_log)
+        val pages = arrayOf(pageOverview, pageConfig, pageLog, pageAbout)
+        val navs = arrayOf(navOverview, navConfig, navLog, navAbout)
+        val iconIds = intArrayOf(R.id.nav_icon_overview, R.id.nav_icon_config, R.id.nav_icon_log, R.id.nav_icon_about)
+        val labelIds = intArrayOf(R.id.nav_label_overview, R.id.nav_label_config, R.id.nav_label_log, R.id.nav_label_about)
 
         pages.forEachIndexed { i, view ->
             if (i == index) {
@@ -692,4 +702,12 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun toast(msg: String) = Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
+
+    private fun openUrl(url: String) {
+        try {
+            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+        } catch (_: Throwable) {
+            toast("未找到可打开的浏览器")
+        }
+    }
 }

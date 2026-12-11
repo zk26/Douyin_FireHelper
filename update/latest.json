@@ -1,16 +1,16 @@
 {
-  "version": "5.3.13",
-  "changelog": "v5.3.13",
+  "version": "5.3.14",
+  "changelog": "v5.3.14",
   "userscript": {
     "meta": "https://gcore.jsdelivr.net/gh/zk26/Douyin_FireHelper@main/update/DouyinFireHelper.meta.js",
     "install": "https://gcore.jsdelivr.net/gh/zk26/Douyin_FireHelper@main/DouyinFireHelper.user.js"
   },
   "android": {
     "url": "https://github.com/zk26/Douyin_FireHelper/releases",
-    "sha256": "b552f1687bce322e774dade7540618862fef32efab4809afaff79b7fc9212a41"
+    "sha256": "8e63a7911974ce5b814262a09530f0889ec7657775759611a8fddcf0c6ace157"
   },
   "windows": {
     "url": "https://github.com/zk26/Douyin_FireHelper/releases",
-    "sha256": "74a5a24bfbd8853978179731e7614ea4ec29c381217e32dfcc245726fde1223f"
+    "sha256": "61ec63d15fdd8d57a66fc5874a448d6d79a19aa08f8115be85b19554a857a59d"
   }
 }

@@ -776,6 +776,186 @@
                         android:textSize="12sp" />
                 </ScrollView>
             </LinearLayout>
+
+            <!-- 关于页 -->
+            <ScrollView
+                android:id="@+id/page_about"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:fillViewport="true"
+                android:scrollbars="none"
+                android:visibility="gone">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:paddingBottom="104dp">
+
+                    <!-- 主卡：logo + 名称 + 版本 + 特性 -->
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:background="@drawable/bg_card"
+                        android:gravity="center_horizontal"
+                        android:orientation="vertical"
+                        android:padding="20dp">
+
+                        <FrameLayout
+                            android:layout_width="84dp"
+                            android:layout_height="84dp"
+                            android:background="@drawable/bg_avatar">
+
+                            <ImageView
+                                android:layout_width="60dp"
+                                android:layout_height="60dp"
+                                android:layout_gravity="center"
+                                android:contentDescription="@string/app_name"
+                                android:src="@drawable/dfh_mascot" />
+                        </FrameLayout>
+
+                        <TextView
+                            style="@style/DfhTitle"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="12dp"
+                            android:text="抖音续火助手" />
+
+                        <TextView
+                            android:id="@+id/about_version"
+                            style="@style/DfhHint"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="2dp"
+                            android:text="版本 v5.3.13 · Android" />
+
+                        <HorizontalScrollView
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="12dp"
+                            android:scrollbars="none">
+
+                            <LinearLayout
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:orientation="horizontal">
+
+                                <TextView
+                                    style="@style/DfhChip"
+                                    android:layout_width="wrap_content"
+                                    android:text="本地常驻" />
+
+                                <TextView
+                                    style="@style/DfhChip"
+                                    android:layout_width="wrap_content"
+                                    android:layout_marginStart="8dp"
+                                    android:text="定时发送" />
+
+                                <TextView
+                                    style="@style/DfhChip"
+                                    android:layout_width="wrap_content"
+                                    android:layout_marginStart="8dp"
+                                    android:text="自动获取好友" />
+
+                                <TextView
+                                    style="@style/DfhChip"
+                                    android:layout_width="wrap_content"
+                                    android:layout_marginStart="8dp"
+                                    android:text="加密存储" />
+                            </LinearLayout>
+                        </HorizontalScrollView>
+
+                        <TextView
+                            style="@style/DfhHint"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="14dp"
+                            android:lineSpacingExtra="3dp"
+                            android:text="本地后台自动续火工具。软件常驻运行，按设定时间自动为勾选的好友发送续火消息；数据加密保存在本机。"
+                            android:textColor="@color/dfh_text_dim" />
+                    </LinearLayout>
+
+                    <!-- 链接卡 -->
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="12dp"
+                        android:background="@drawable/bg_card"
+                        android:orientation="vertical"
+                        android:padding="16dp">
+
+                        <TextView
+                            android:id="@+id/btn_homepage"
+                            style="@style/DfhCardTitle"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:background="@drawable/ripple_surface"
+                            android:gravity="center"
+                            android:paddingVertical="14dp"
+                            android:text="我的主页 · ikee002.top" />
+
+                        <TextView
+                            android:id="@+id/btn_opensource"
+                            style="@style/DfhCardTitle"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="10dp"
+                            android:background="@drawable/ripple_surface"
+                            android:gravity="center"
+                            android:paddingVertical="14dp"
+                            android:text="开源地址 · github.com/zk26/Douyin_FireHelper" />
+                    </LinearLayout>
+
+                    <!-- 赞助卡 -->
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="12dp"
+                        android:background="@drawable/bg_card"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal"
+                        android:padding="16dp">
+
+                        <LinearLayout
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:orientation="vertical">
+
+                            <TextView
+                                style="@style/DfhCardTitle"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="赞助一下作者" />
+
+                            <TextView
+                                style="@style/DfhHint"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="4dp"
+                                android:text="如果这个项目对你有帮助，可以请作者喝杯咖啡。" />
+                        </LinearLayout>
+
+                        <ImageView
+                            android:layout_width="96dp"
+                            android:layout_height="96dp"
+                            android:layout_marginStart="12dp"
+                            android:background="@drawable/bg_input"
+                            android:contentDescription="赞助二维码"
+                            android:padding="4dp"
+                            android:src="@drawable/dfh_sponsor" />
+                    </LinearLayout>
+
+                    <TextView
+                        style="@style/DfhHint"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="16dp"
+                        android:gravity="center"
+                        android:text="仅限个人本地使用 · 请遵守平台规则"
+                        android:textSize="11sp" />
+                </LinearLayout>
+            </ScrollView>
         </FrameLayout>
     </LinearLayout>
 
@@ -842,6 +1022,22 @@
                     android:id="@+id/nav_label_log"
                     style="@style/DfhNavLabel"
                     android:text="日志" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:id="@+id/nav_about"
+                style="@style/DfhNavItem">
+
+                <ImageView
+                    android:id="@+id/nav_icon_about"
+                    style="@style/DfhNavIcon"
+                    android:contentDescription="关于"
+                    android:src="@drawable/ic_about" />
+
+                <TextView
+                    android:id="@+id/nav_label_about"
+                    style="@style/DfhNavLabel"
+                    android:text="关于" />
             </LinearLayout>
     </LinearLayout>
 </FrameLayout>

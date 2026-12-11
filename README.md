@@ -225,6 +225,10 @@ node scripts/verify-update.mjs
 
 ## 更新日志
 
+### v5.3.14
+
+- Android 新增「关于」页（底部导航第四项），内容与 Windows 端一致：logo + 版本 + 特性标签、我的主页与开源地址（点击跳浏览器）、赞助二维码；不含 Windows 端的多账号入口
+
 ### v5.3.13
 
 - 修复 Android 端「获取好友列表」始终为空的问题：`getUserList` 返回 Promise，WebView 不会像 Electron 一样自动等待，改为经 JS 桥回调等待 Promise 完成后回传结构化结果

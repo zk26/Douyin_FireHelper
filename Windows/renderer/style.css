@@ -1080,11 +1080,28 @@ body[data-theme="cute"] .view-head { position: relative; }
 body[data-theme="cute"] .view[data-view="dashboard"] .view-head::after,
 body[data-theme="cute"] .view[data-view="logs"] .view-head::after {
   content: '';
-  position: absolute; right: 2px; top: -8px;
-  width: 72px; height: 72px;
+  position: absolute; right: 16px; top: 2px;
+  width: 62px; height: 62px;
   background: url('assets/mascot-cute-2.png') no-repeat center / contain;
   pointer-events: none;
   animation: mascot-float 3.6s ease-in-out infinite;
+}
+body[data-theme="cute"] .view[data-view="tasks"] .view-head::after,
+body[data-theme="cute"] .view[data-view="accounts"] .view-head::after {
+  content: '';
+  position: absolute; right: 16px; top: 2px;
+  width: 62px; height: 62px;
+  background: url('assets/mascot-cute-3.png') no-repeat center / contain;
+  pointer-events: none;
+  animation: mascot-float 3.8s ease-in-out 0.4s infinite;
+}
+body[data-theme="cute"] .view[data-view="settings"] .view-head::after {
+  content: '';
+  position: absolute; right: 16px; top: 2px;
+  width: 62px; height: 62px;
+  background: url('assets/mascot-cute-2.png') no-repeat center / contain;
+  pointer-events: none;
+  animation: mascot-float 4s ease-in-out 1.2s infinite;
 }
 body[data-theme="cute"] .view[data-view="about"] .about-hero { position: relative; }
 body[data-theme="cute"] .view[data-view="about"] .about-hero::after {

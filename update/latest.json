@@ -1,6 +1,6 @@
 {
-  "version": "5.3.8",
-  "changelog": "- 主题下拉改为应用内浮层：不再超出窗口、可滚动、选中项高亮，滚动条细化\n- 主题深度个性化：科技风电路纹理+卡片发光角标、简约风十字网格、薄荷叶片、薰衣草星芒\n- 可爱风新增三张少女立绘：侧栏常驻、控制台与关于页漂浮动画\n- 新增 4 个亮色主题：薄荷 / 晴空 / 柠檬 / 薰衣草\n- 所有原生确认框替换为应用内美化弹窗\n- 每个账号卡片可独立获取/选择续火好友\n- 多账号并行定时：同一时间点每个账号都会各自发送\n- 账号名自动获取抖音昵称，可重命名；日志带 [账号名]/[系统] 前缀\n- 系统通知三档设置；账号卡片与任务侧栏支持折叠",
+  "version": "5.3.9",
+  "changelog": "- 可爱风少女立绘去底：移除棋盘格背景，边缘干净无黑框\n- 可爱风立绘扩展到全部页面：账号/任务/设置页标题区均有漂浮立绘\n- 控制台立绘下移缩小，不再遮挡顶栏引擎状态\n- 主题下拉改为应用内浮层：不再超出窗口、可滚动、滚动条细化\n- 新增 4 个亮色主题：薄荷 / 晴空 / 柠檬 / 薰衣草，各带专属 SVG 纹样\n- 科技风电路纹理+卡片发光角标；简约风十字网格\n- 所有原生确认框替换为应用内美化弹窗\n- 每个账号卡片可独立获取/选择续火好友；多账号并行定时\n- 账号名自动获取抖音昵称；日志带 [账号名]/[系统] 前缀；系统通知三档",
   "userscript": {
     "meta": "https://gcore.jsdelivr.net/gh/zk26/Douyin_FireHelper@main/update/DouyinFireHelper.meta.js",
     "install": "https://gcore.jsdelivr.net/gh/zk26/Douyin_FireHelper@main/DouyinFireHelper.user.js"
@@ -10,7 +10,7 @@
     "sha256": ""
   },
   "windows": {
-    "url": "https://github.com/zk26/Douyin_FireHelper/releases/download/v5.3.8/DOUyinghuohua-FireHelper-5.3.8-Windows-x64-Portable.exe",
-    "sha256": "0c08ca31774c546ce1d6f392568686af0b7387fb5d5f9ad5ed0e8000908c2807"
+    "url": "https://github.com/zk26/Douyin_FireHelper/releases/download/v5.3.9/DOUyinghuohua-FireHelper-5.3.9-Windows-x64-Portable.exe",
+    "sha256": "f793c1cb7d202f8adf6b47f28babca3925d36e487fc1304a8d06d0b88b5d12e1"
   }
 }

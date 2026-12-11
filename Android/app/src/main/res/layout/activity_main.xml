@@ -26,11 +26,11 @@
                 android:background="@drawable/bg_avatar">
 
                 <ImageView
-                    android:layout_width="30dp"
-                    android:layout_height="30dp"
+                    android:layout_width="32dp"
+                    android:layout_height="32dp"
                     android:layout_gravity="center"
                     android:contentDescription="@string/app_name"
-                    android:src="@drawable/dfh_mascot" />
+                    android:src="@drawable/dfh_logo" />
             </FrameLayout>
 
             <LinearLayout
@@ -211,6 +211,7 @@
                                 android:layout_width="match_parent"
                                 android:layout_height="6dp"
                                 android:layout_marginTop="16dp"
+                                android:layout_marginEnd="100dp"
                                 android:max="100"
                                 android:progress="0"
                                 android:progressDrawable="@drawable/progress_hero" />
@@ -221,15 +222,15 @@
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
                                 android:layout_marginTop="12dp"
-                                android:layout_marginEnd="90dp"
+                                android:layout_marginEnd="100dp"
                                 android:text="下次发送 · 等待设定" />
                         </LinearLayout>
 
                         <!-- 立绘：贴在主卡右下角 -->
                         <ImageView
                             android:id="@+id/hero_mascot"
-                            android:layout_width="96dp"
-                            android:layout_height="92dp"
+                            android:layout_width="88dp"
+                            android:layout_height="88dp"
                             android:layout_gravity="end|bottom"
                             android:layout_marginEnd="10dp"
                             android:layout_marginBottom="8dp"
@@ -610,39 +611,45 @@
                             android:textColorHint="@color/dfh_text_mute"
                             android:textSize="13sp" />
 
-                        <LinearLayout
+                        <HorizontalScrollView
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="12dp"
-                            android:orientation="horizontal">
+                            android:scrollbars="none">
 
-                            <TextView
-                                android:id="@+id/chip_t1"
-                                style="@style/DfhChip"
+                            <LinearLayout
                                 android:layout_width="wrap_content"
-                                android:text="00:01:00" />
+                                android:layout_height="wrap_content"
+                                android:orientation="horizontal">
 
-                            <TextView
-                                android:id="@+id/chip_t2"
-                                style="@style/DfhChip"
-                                android:layout_width="wrap_content"
-                                android:layout_marginStart="8dp"
-                                android:text="07:30:00" />
+                                <TextView
+                                    android:id="@+id/chip_t1"
+                                    style="@style/DfhChip"
+                                    android:layout_width="wrap_content"
+                                    android:text="00:01:00" />
 
-                            <TextView
-                                android:id="@+id/chip_t3"
-                                style="@style/DfhChip"
-                                android:layout_width="wrap_content"
-                                android:layout_marginStart="8dp"
-                                android:text="12:00:00" />
+                                <TextView
+                                    android:id="@+id/chip_t2"
+                                    style="@style/DfhChip"
+                                    android:layout_width="wrap_content"
+                                    android:layout_marginStart="8dp"
+                                    android:text="07:30:00" />
 
-                            <TextView
-                                android:id="@+id/chip_t4"
-                                style="@style/DfhChip"
-                                android:layout_width="wrap_content"
-                                android:layout_marginStart="8dp"
-                                android:text="21:00:00" />
-                        </LinearLayout>
+                                <TextView
+                                    android:id="@+id/chip_t3"
+                                    style="@style/DfhChip"
+                                    android:layout_width="wrap_content"
+                                    android:layout_marginStart="8dp"
+                                    android:text="12:00:00" />
+
+                                <TextView
+                                    android:id="@+id/chip_t4"
+                                    style="@style/DfhChip"
+                                    android:layout_width="wrap_content"
+                                    android:layout_marginStart="8dp"
+                                    android:text="21:00:00" />
+                            </LinearLayout>
+                        </HorizontalScrollView>
                     </LinearLayout>
 
                     <!-- 消息模板 -->
@@ -674,32 +681,38 @@
                             android:textColorHint="@color/dfh_text_mute"
                             android:textSize="13sp" />
 
-                        <LinearLayout
+                        <HorizontalScrollView
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="12dp"
-                            android:orientation="horizontal">
+                            android:scrollbars="none">
 
-                            <TextView
-                                android:id="@+id/chip_m1"
-                                style="@style/DfhChip"
+                            <LinearLayout
                                 android:layout_width="wrap_content"
-                                android:text="插入 [天数]" />
+                                android:layout_height="wrap_content"
+                                android:orientation="horizontal">
 
-                            <TextView
-                                android:id="@+id/chip_m2"
-                                style="@style/DfhChip"
-                                android:layout_width="wrap_content"
-                                android:layout_marginStart="8dp"
-                                android:text="插入 [重燃进度]" />
+                                <TextView
+                                    android:id="@+id/chip_m1"
+                                    style="@style/DfhChip"
+                                    android:layout_width="wrap_content"
+                                    android:text="插入 [天数]" />
 
-                            <TextView
-                                android:id="@+id/chip_m3"
-                                style="@style/DfhChip"
-                                android:layout_width="wrap_content"
-                                android:layout_marginStart="8dp"
-                                android:text="插入 [剩余天数]" />
-                        </LinearLayout>
+                                <TextView
+                                    android:id="@+id/chip_m2"
+                                    style="@style/DfhChip"
+                                    android:layout_width="wrap_content"
+                                    android:layout_marginStart="8dp"
+                                    android:text="插入 [重燃进度]" />
+
+                                <TextView
+                                    android:id="@+id/chip_m3"
+                                    style="@style/DfhChip"
+                                    android:layout_width="wrap_content"
+                                    android:layout_marginStart="8dp"
+                                    android:text="插入 [剩余天数]" />
+                            </LinearLayout>
+                        </HorizontalScrollView>
                     </LinearLayout>
 
                     <TextView
@@ -811,7 +824,7 @@
                                 android:layout_height="60dp"
                                 android:layout_gravity="center"
                                 android:contentDescription="@string/app_name"
-                                android:src="@drawable/dfh_mascot" />
+                                android:src="@drawable/dfh_logo" />
                         </FrameLayout>
 
                         <TextView
@@ -904,6 +917,47 @@
                             android:gravity="center"
                             android:paddingVertical="14dp"
                             android:text="开源地址 · github.com/zk26/Douyin_FireHelper" />
+                    </LinearLayout>
+
+                    <!-- 版本更新卡 -->
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="12dp"
+                        android:background="@drawable/bg_card"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal"
+                        android:padding="16dp">
+
+                        <LinearLayout
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:orientation="vertical">
+
+                            <TextView
+                                style="@style/DfhCardTitle"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="版本更新" />
+
+                            <TextView
+                                android:id="@+id/about_update_status"
+                                style="@style/DfhHint"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="4dp"
+                                android:text="启动时每天自动检查一次" />
+                        </LinearLayout>
+
+                        <TextView
+                            android:id="@+id/btn_check_update"
+                            style="@style/DfhButtonGhost"
+                            android:layout_width="wrap_content"
+                            android:layout_height="38dp"
+                            android:paddingStart="16dp"
+                            android:paddingEnd="16dp"
+                            android:text="检查更新" />
                     </LinearLayout>
 
                     <!-- 赞助卡 -->

@@ -74,6 +74,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var logText: TextView
     private lateinit var logScroll: ScrollView
 
+    private lateinit var updateStatus: TextView
+
     // ---------------- 状态 ----------------
     private var currentTab = 0
     private var paused = false
@@ -81,6 +83,7 @@ class MainActivity : AppCompatActivity() {
     private var maskedCookie: String? = null
     private var userStoppedEngine = false
     private var pendingFetchUsers = false
+    private var downloadingUpdate = false
 
     private data class LogLine(val level: String, val time: String, val msg: String)
 
@@ -142,6 +145,7 @@ class MainActivity : AppCompatActivity() {
         }
         requestNotifPermissionIfNeeded()
         updateEngineUi()
+        autoCheckUpdateIfNeeded()
     }
 
     override fun onResume() {
@@ -194,6 +198,8 @@ class MainActivity : AppCompatActivity() {
 
         logText = findViewById(R.id.log_text)
         logScroll = findViewById(R.id.log_scroll)
+
+        updateStatus = findViewById(R.id.about_update_status)
     }
 
     /** Android 15 起强制边到边，这里手动吃掉系统栏高度，避免内容被状态栏压住 */
@@ -215,6 +221,7 @@ class MainActivity : AppCompatActivity() {
 
         findViewById<View>(R.id.btn_homepage).setOnClickListener { openUrl("https://www.ikee002.top/") }
         findViewById<View>(R.id.btn_opensource).setOnClickListener { openUrl("https://github.com/zk26/Douyin_FireHelper") }
+        findViewById<View>(R.id.btn_check_update).setOnClickListener { checkUpdate(manual = true) }
 
         btnEngine.setOnClickListener { toggleEngine() }
         btnPause.setOnClickListener { togglePause() }
@@ -352,6 +359,144 @@ class MainActivity : AppCompatActivity() {
         EngineService.start(this)
         log("INFO", "检测到已登录，已自动启动引擎")
         updateEngineUi()
+    }
+
+    // ---------------- 自动更新 ----------------
+    /** 启动时每天自动检查一次（不新增轮询定时器），有新版才弹窗 */
+    private fun autoCheckUpdateIfNeeded() {
+        if (!Updater.shouldAutoCheck(this)) return
+        Updater.markChecked(this)
+        Updater.check(this) { result ->
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                val latest = result.latest
+                when {
+                    latest == null -> updateStatus.text = "检查更新失败 · 可稍后手动重试"
+                    result.newer -> {
+                        updateStatus.text = "发现新版本 v${latest.version}"
+                        promptUpdate(latest)
+                    }
+                    else -> updateStatus.text = "已是最新版本 v${versionName()}"
+                }
+            }
+        }
+    }
+
+    private fun checkUpdate(manual: Boolean) {
+        updateStatus.text = "正在检查更新…"
+        if (manual) toast("正在检查更新…")
+        Updater.check(this) { result ->
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                val latest = result.latest
+                when {
+                    latest == null -> {
+                        updateStatus.text = "检查更新失败 · 请检查网络"
+                        if (manual) toast(result.error ?: "检查更新失败")
+                    }
+                    result.newer -> {
+                        updateStatus.text = "发现新版本 v${latest.version}"
+                        promptUpdate(latest)
+                    }
+                    else -> {
+                        updateStatus.text = "已是最新版本 v${versionName()}"
+                        if (manual) toast("已是最新版本")
+                    }
+                }
+            }
+        }
+    }
+
+    private fun promptUpdate(release: Updater.Release) {
+        val detail = release.changelog.lines()
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .take(8)
+            .joinToString("\n")
+        val msg = if (detail.isBlank()) {
+            "新版本 v${release.version}，是否现在下载更新？"
+        } else {
+            "新版本 v${release.version}\n\n$detail"
+        }
+        androidx.appcompat.app.AlertDialog.Builder(this)
+            .setTitle("发现新版本")
+            .setMessage(msg)
+            .setNegativeButton("稍后", null)
+            .setPositiveButton("立即更新") { _, _ -> startUpdate(release) }
+            .show()
+    }
+
+    private fun startUpdate(release: Updater.Release) {
+        // 清单里还没写入直链时退回到发布页，避免把网页当成安装包下载
+        if (!release.url.contains("/releases/download/")) {
+            updateStatus.text = "请到发布页下载 v${release.version}"
+            openUrl(release.url)
+            return
+        }
+        if (downloadingUpdate) {
+            toast("正在下载安装包，请稍候")
+            return
+        }
+        downloadingUpdate = true
+
+        val dy = resources.displayMetrics.density
+        val bar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+            max = 100
+            progress = 0
+        }
+        val label = TextView(this).apply {
+            text = "正在下载 0%"
+            textSize = 13f
+            setTextColor(color(R.color.dfh_text_dim))
+        }
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding((20 * dy).toInt(), (10 * dy).toInt(), (20 * dy).toInt(), 0)
+            addView(label, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+            addView(
+                bar,
+                LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+                    .apply { topMargin = (14 * dy).toInt() }
+            )
+        }
+        val dialog = androidx.appcompat.app.AlertDialog.Builder(this)
+            .setTitle("更新到 v${release.version}")
+            .setView(box)
+            .setCancelable(false)
+            .create()
+        dialog.show()
+
+        Updater.download(
+            this,
+            release,
+            onProgress = { pct ->
+                runOnUiThread {
+                    if (!isFinishing) {
+                        bar.progress = pct
+                        label.text = "正在下载 $pct%"
+                    }
+                }
+            },
+            onDone = { apk, err ->
+                runOnUiThread {
+                    downloadingUpdate = false
+                    if (!isFinishing && dialog.isShowing) dialog.dismiss()
+                    if (apk == null) {
+                        updateStatus.text = "下载失败 · " + (err ?: "未知错误")
+                        toast(err ?: "下载失败")
+                        log("ERROR", "更新下载失败：${err ?: "未知错误"}")
+                    } else {
+                        log("SUCCESS", "已下载 v${release.version} 安装包，正在拉起安装器")
+                        if (Updater.install(this, apk)) {
+                            updateStatus.text = "已下载 v${release.version}，请按系统提示完成安装"
+                        } else {
+                            updateStatus.text = "请先允许「安装未知应用」，再点「检查更新」重试"
+                            toast("请允许本应用安装应用后重试")
+                        }
+                    }
+                }
+            }
+        )
     }
 
     // ---------------- 底部导航切换 ----------------

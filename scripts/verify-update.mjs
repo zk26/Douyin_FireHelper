@@ -161,7 +161,15 @@ check(5, '@connect / 更新源 / 适配层白名单 与配置一致', () => {
   const shimMissing = need.filter((h) => !shimHosts.has(h));
   if (shimMissing.length) throw new Error(`gm-shim 白名单缺: ${shimMissing.join(', ')}`);
 
-  return `${need.length} 个 host 全覆盖（@connect / core FEEDS / gm-shim）`;
+  // Android 端更新源（Updater.kt）必须覆盖同一批 host
+  const updaterKt = path.join(ROOT, 'Android', 'app', 'src', 'main', 'java', 'top', 'ikee002', 'douyinfirehelper', 'Updater.kt');
+  if (fs.existsSync(updaterKt)) {
+    const src = read(updaterKt);
+    const miss = FEED_HOSTS.filter((h) => !src.includes(h));
+    if (miss.length) throw new Error(`Android Updater 缺更新源 host: ${miss.join(', ')}`);
+  }
+
+  return `${need.length} 个 host 全覆盖（@connect / core FEEDS / gm-shim / Android）`;
 });
 
 // ------------------------------------------------------------
@@ -286,16 +294,19 @@ check(10, 'README 含冻结隐私句，Raw 安装链接均指向真实文件', (
 });
 
 // ------------------------------------------------------------
-// 11. 无 REQUEST_INSTALL_PACKAGES、不直接写运行中的 exe
-// （自更新只允许写「<exe名>.下载中.tmp」临时文件，替换由进程退出后的 PowerShell 助手完成）
+// 11. Android 只允许「下载 APK → 系统安装器」（非静默安装）；Windows 不直接写运行中的 exe
+// （Windows 自更新只允许写「<exe名>.下载中.tmp」临时文件，替换由进程退出后的 PowerShell 助手完成）
 // ------------------------------------------------------------
-check(11, '无 REQUEST_INSTALL_PACKAGES；不直接写运行中的 exe（替换由退出后的助手完成）', () => {
+check(11, 'Android 走系统安装器（非静默安装）+ sha256；Windows 不直接写运行中的 exe', () => {
   if (fs.existsSync(P.manifest)) {
     const mf = read(P.manifest);
-    if (/REQUEST_INSTALL_PACKAGES/.test(mf)) throw new Error('AndroidManifest 含 REQUEST_INSTALL_PACKAGES');
+    if (/REQUEST_INSTALL_PACKAGES/.test(mf)) {
+      if (!/FileProvider/.test(mf)) throw new Error('申请了 REQUEST_INSTALL_PACKAGES 却没走 FileProvider');
+      if (!/file_paths/.test(mf)) throw new Error('申请了 REQUEST_INSTALL_PACKAGES 却缺少 file_paths 配置');
+    }
   }
   const guards = [
-    ['Android/app/src/main/java', /REQUEST_INSTALL_PACKAGES|ACTION_PACKAGE_INSTALL/],
+    ['Android/app/src/main/java', /PackageInstaller|ACTION_PACKAGE_INSTALL/],
     ['Windows/main.js', /writeFileSync?\s*\(\s*(process\.execPath|app\.getPath\(\s*['"]exe['"]\s*\))/],
   ];
   for (const [rel, re] of guards) {
@@ -307,6 +318,13 @@ check(11, '无 REQUEST_INSTALL_PACKAGES；不直接写运行中的 exe（替换�
     for (const f of files) {
       if (re.test(read(f))) throw new Error(`${path.relative(ROOT, f)} 命中 ${re}`);
     }
+  }
+  // Android 安装包必须校验 sha256，并通过系统安装器打开
+  const updater = path.join(ROOT, 'Android', 'app', 'src', 'main', 'java', 'top', 'ikee002', 'douyinfirehelper', 'Updater.kt');
+  if (fs.existsSync(updater)) {
+    const src = read(updater);
+    if (!/MessageDigest\.getInstance\("SHA-256"\)/.test(src)) throw new Error('Android 更新缺少 sha256 校验');
+    if (!/application\/vnd\.android\.package-archive/.test(src)) throw new Error('Android 更新未走系统安装器');
   }
   // 应用内直更必须校验 sha256，且替换走独立助手（EncodedCommand）
   const mainjs = read(path.join(ROOT, 'Windows', 'main.js'));

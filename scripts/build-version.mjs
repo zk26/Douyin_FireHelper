@@ -234,6 +234,18 @@ function windowsArtifact(version) {
 // GitHub Release 会强制改写非 ASCII 资产名（实测变 default.exe），
 // 所以线上资产用与之对应的简短英文名，下载链接由 latest.json 提供。
 const releaseAssetName = () => 'DouyinFireHelper.exe';
+const androidReleaseAssetName = () => 'DouyinFireHelper.apk';
+
+function androidArtifact() {
+  const dir = path.join(ROOT, 'Android', 'app', 'build', 'outputs', 'apk', 'release');
+  if (!fs.existsSync(dir)) return null;
+  const name = fs.readdirSync(dir).find((f) => /\.apk$/i.test(f) && fs.statSync(path.join(dir, f)).isFile());
+  return name ? { name, file: path.join(dir, name) } : null;
+}
+
+function sha256Of(file) {
+  return crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex');
+}
 
 function releaseDownloadUrl(version, name) {
   return `https://github.com/${GITHUB.owner}/${GITHUB.repo}/releases/download/v${version}/${encodeURIComponent(name)}`;
@@ -246,6 +258,8 @@ function writeLatest(version) {
   const keepHash = (k) => (prev && prev[k] && typeof prev[k].sha256 === 'string' ? prev[k].sha256 : '');
   const artifact = RELEASE_URLS ? windowsArtifact(version) : null;
   if (RELEASE_URLS && !artifact) errors.push('Windows/dist 下没有当前版本的便携版 exe，无法生成直链与 sha256');
+  const apk = RELEASE_URLS ? androidArtifact() : null;
+  if (RELEASE_URLS && !apk) errors.push('Android release APK 未构建，无法生成直链与 sha256');
   const payload = {
     version,
     changelog: changelogFor(version) || `v${version}`,
@@ -253,9 +267,11 @@ function writeLatest(version) {
       meta: cdnRaw(META_PATH),
       install: cdnRaw(USERJS_PUBLIC_PATH),
     },
-    android: { url: githubReleasePage(), sha256: keepHash('android') },
+    android: apk
+      ? { url: releaseDownloadUrl(version, androidReleaseAssetName()), sha256: sha256Of(apk.file) }
+      : { url: githubReleasePage(), sha256: keepHash('android') },
     windows: artifact
-      ? { url: releaseDownloadUrl(version, releaseAssetName()), sha256: crypto.createHash('sha256').update(fs.readFileSync(artifact.file)).digest('hex') }
+      ? { url: releaseDownloadUrl(version, releaseAssetName()), sha256: sha256Of(artifact.file) }
       : { url: githubReleasePage(), sha256: keepHash('windows') },
   };
   const text = JSON.stringify(payload, null, 2) + '\n';
@@ -335,6 +351,10 @@ function verify(version) {
   const winUrl = latest.windows && latest.windows.url;
   if (typeof winUrl === 'string' && winUrl.includes('/releases/download/') && !/^[0-9a-f]{64}$/.test(latest.windows.sha256 || '')) {
     errors.push('latest.json windows 直链缺少合法 sha256');
+  }
+  const apkUrl = latest.android && latest.android.url;
+  if (typeof apkUrl === 'string' && apkUrl.includes('/releases/download/') && !/^[0-9a-f]{64}$/.test(latest.android.sha256 || '')) {
+    errors.push('latest.json android 直链缺少合法 sha256');
   }
   if (publicSrc === null) errors.push('根目录公开副本不存在');
   else if (publicSrc !== userjs) errors.push('根目录公开副本与 猴管/ 源文件不一致');

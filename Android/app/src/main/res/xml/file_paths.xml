@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- FileProvider 只暴露缓存目录下的 updates/，用于把下载好的 APK 交给系统安装器 -->
+<paths>
+    <cache-path
+        name="updates"
+        path="updates/" />
+</paths>

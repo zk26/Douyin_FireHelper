@@ -421,7 +421,7 @@ function createUIWindow() {
     height: 760,
     minWidth: 760,
     minHeight: 600,
-    title: '抖音续火助手 v5.3.9',
+    title: '抖音续火助手 v5.3.10',
     icon: APP_ICON || undefined,
     backgroundColor: nativeTheme.shouldUseDarkColors ? '#0d0d1a' : '#f5f6fa',
     autoHideMenuBar: true,
@@ -454,7 +454,7 @@ function createUIWindow() {
 
 function createTray() {
   tray = new Tray(TRAY_ICON);
-  tray.setToolTip('抖音续火助手 v5.3.9');
+  tray.setToolTip('抖音续火助手 v5.3.10');
   const menu = Menu.buildFromTemplate([
     { label: '打开主界面', click: () => { if (!uiWin || uiWin.isDestroyed()) createUIWindow(); else { uiWin.show(); uiWin.focus(); } } },
     { type: 'separator' },

@@ -222,6 +222,11 @@ node scripts/verify-update.mjs
 
 ## 更新日志
 
+### v5.3.10
+
+- 版本号刷新发布：功能与 v5.3.9 一致，无功能性改动
+- Windows 便携版产物固定命名为「抖音续火助手.exe」（无版本号），线上资产对应 `DouyinFireHelper.exe`
+
 ### v5.3.9
 
 - 更新源把 Gitee（`ikee002/Douyin_FireHelper`）固定为保底源：单源超时放宽到 8 秒

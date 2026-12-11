@@ -1,5 +1,13 @@
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
+}
+
+// 正式签名：配置在仓库外（G:\DOUyinghuohua\signing\keystore.properties），不存在时回退 debug 签名
+val keystoreProps = Properties().apply {
+    val f = file("G:\\DOUyinghuohua\\signing\\keystore.properties")
+    if (f.exists()) f.inputStream().use { load(it) }
 }
 
 android {
@@ -14,10 +22,21 @@ android {
         applicationId = "top.ikee002.douyinfirehelper"
         minSdk = 30
         targetSdk = 36
-        versionCode = 50311
-        versionName = "5.3.11"
+        versionCode = 50312
+        versionName = "5.3.12"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+    }
+
+    signingConfigs {
+        if (keystoreProps.isNotEmpty()) {
+            create("release") {
+                storeFile = file(keystoreProps.getProperty("storeFile"))
+                storePassword = keystoreProps.getProperty("storePassword")
+                keyAlias = keystoreProps.getProperty("keyAlias")
+                keyPassword = keystoreProps.getProperty("keyPassword")
+            }
+        }
     }
 
     buildTypes {
@@ -27,6 +46,9 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
+            if (keystoreProps.isNotEmpty()) {
+                signingConfig = signingConfigs.getByName("release")
+            }
         }
     }
     compileOptions {

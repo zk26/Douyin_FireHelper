@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/login_root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/bg_app"
+    android:orientation="vertical"
+    android:paddingStart="16dp"
+    android:paddingEnd="16dp">
+
+    <!-- 顶栏 -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="56dp"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <ImageView
+            android:id="@+id/btn_login_back"
+            style="@style/DfhIconButton"
+            android:contentDescription="返回"
+            android:src="@drawable/ic_back"
+            android:tint="@color/dfh_text_dim" />
+
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="10dp"
+            android:layout_weight="1"
+            android:orientation="vertical">
+
+            <TextView
+                style="@style/DfhTitle"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="登录抖音" />
+
+            <TextView
+                android:id="@+id/login_hint"
+                style="@style/DfhHint"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="正在加载扫码登录页…" />
+        </LinearLayout>
+    </LinearLayout>
+
+    <!-- 扫码登录 WebView -->
+    <FrameLayout
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_marginTop="8dp"
+        android:layout_marginBottom="4dp"
+        android:layout_weight="1">
+
+        <WebView
+            android:id="@+id/login_web"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:background="@drawable/bg_card" />
+    </FrameLayout>
+</LinearLayout>

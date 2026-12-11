@@ -1,17 +1,53 @@
 <resources>
-    <!-- 抖音续火助手 · 暗色（跟随系统自动切换）—— 深空科技色板 -->
-    <color name="dfh_bg">#0D0D1A</color>
-    <color name="dfh_surface">#161627</color>
-    <color name="dfh_surface_2">#1E1E33</color>
-    <color name="dfh_primary">#6C63FF</color>
-    <color name="dfh_primary_dark">#7A70FF</color>
+    <!-- ============================================================
+         抖音续火助手 · 暗色主题（液态玻璃）
+         深夜底 + 幽紫光斑，玻璃换成暗色半透，描边压到 18% 白。
+         ============================================================ -->
+    <color name="dfh_bg">#0B0B18</color>
+    <color name="dfh_wash_top">#151033</color>
+    <color name="dfh_wash_bottom">#080810</color>
+
+    <color name="dfh_blob_1">#4536A8</color>
+    <color name="dfh_blob_1_fade">#004536A8</color>
+    <color name="dfh_blob_2">#0F5E78</color>
+    <color name="dfh_blob_2_fade">#000F5E78</color>
+    <color name="dfh_blob_3">#8E2F5B</color>
+    <color name="dfh_blob_3_fade">#008E2F5B</color>
+
+    <color name="dfh_glass">#A61A1A32</color>
+    <color name="dfh_glass_stroke">#2EFFFFFF</color>
+    <color name="dfh_glass_inset">#1FFFFFFF</color>
+    <color name="dfh_glass_chip">#24FFFFFF</color>
+    <color name="dfh_glass_button">#33FFFFFF</color>
+
+    <color name="dfh_primary">#9A91FF</color>
+    <color name="dfh_primary_dark">#6C5CE7</color>
+    <color name="dfh_primary_soft">#37307A</color>
     <color name="dfh_secondary">#3ECFCF</color>
-    <color name="dfh_accent">#FF6584</color>
-    <color name="dfh_text">#F5F5FF</color>
-    <color name="dfh_text_dim">#8E8E93</color>
-    <color name="dfh_success">#30D158</color>
-    <color name="dfh_warn">#FF9F0A</color>
-    <color name="dfh_error">#FF453A</color>
-    <color name="dfh_outline">#2A2A44</color>
+    <color name="dfh_outline">#272741</color>
+    <color name="dfh_surface">#1A1A30</color>
     <color name="dfh_on_primary">#FFFFFF</color>
+
+    <color name="dfh_text">#F0F1FB</color>
+    <color name="dfh_text_dim">#A2A6BE</color>
+    <color name="dfh_text_mute">#6F7490</color>
+
+    <color name="dfh_hero_start">#2A2470</color>
+    <color name="dfh_hero_mid">#4A36B0</color>
+    <color name="dfh_hero_end">#8E3AB8</color>
+    <color name="dfh_hero_text">#FFFFFF</color>
+    <color name="dfh_hero_text_dim">#C9C2FF</color>
+    <color name="dfh_hero_stroke">#33FFFFFF</color>
+    <color name="dfh_hero_pill">#2EFFFFFF</color>
+    <color name="dfh_hero_pill_stroke">#3DFFFFFF</color>
+
+    <color name="dfh_flame_start">#FFC46B</color>
+    <color name="dfh_flame_end">#FF6E86</color>
+
+    <color name="dfh_success">#38D778</color>
+    <color name="dfh_warn">#FFA93D</color>
+    <color name="dfh_error">#FF5B55</color>
+
+    <color name="dfh_ripple">#33FFFFFF</color>
+    <color name="dfh_scrim">#AA000000</color>
 </resources>

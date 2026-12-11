@@ -225,6 +225,12 @@ node scripts/verify-update.mjs
 
 ## 更新日志
 
+### v5.3.12
+
+- Android 端 UI 全量重做为液态玻璃风格：鲜亮渐变底 + 半透明玻璃卡片 + 1dp 高光描边，新增底部导航栏（概览/配置/日志），间距统一 4dp 刻度
+- 修复 Android 登录页不出二维码的问题：改用与 Windows 端一致的抖音 passport 专用扫码登录页 + 桌面 UA，并拦截 bytedance:// 等外部唤起
+- Android release 包改用正式 keystore 签名（密钥保存在仓库外），后续版本升级可正常覆盖安装
+
 ### v5.3.11
 
 - Windows 端更新改为应用内直更：点「现在更新」不再打开浏览器，弹窗内直接显示下载进度

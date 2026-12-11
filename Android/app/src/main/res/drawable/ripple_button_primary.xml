@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 主按钮：靛紫渐变胶囊 + 按压态 -->
+<ripple xmlns:android="http://schemas.android.com/apk/res/android"
+    android:color="@color/dfh_ripple">
+    <item>
+        <shape android:shape="rectangle">
+            <gradient
+                android:angle="0"
+                android:startColor="@color/dfh_primary"
+                android:endColor="@color/dfh_primary_dark" />
+            <corners android:radius="16dp" />
+        </shape>
+    </item>
+</ripple>

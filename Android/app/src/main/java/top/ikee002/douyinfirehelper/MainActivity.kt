@@ -3,42 +3,91 @@ package top.ikee002.douyinfirehelper
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.graphics.Color
+import android.graphics.Typeface
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.text.Spannable
 import android.text.SpannableStringBuilder
 import android.text.style.ForegroundColorSpan
-import android.widget.Button
+import android.view.View
 import android.widget.EditText
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.ProgressBar
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
+import androidx.appcompat.app.AppCompatDelegate
 import androidx.core.content.ContextCompat
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import org.json.JSONArray
 import org.json.JSONObject
 import java.text.SimpleDateFormat
+import java.time.Instant
+import java.time.ZoneId
 import java.util.Date
 import java.util.Locale
 
 class MainActivity : AppCompatActivity() {
+
+    // ---------------- 视图 ----------------
+    private lateinit var root: View
+    private lateinit var heroDot: View
+    private lateinit var heroStatus: TextView
+    private lateinit var heroEngineState: TextView
+    private lateinit var heroDays: TextView
+    private lateinit var heroProgressText: TextView
+    private lateinit var heroProgress: ProgressBar
+    private lateinit var heroNext: TextView
+    private lateinit var footVersion: TextView
+
+    private lateinit var navOverview: LinearLayout
+    private lateinit var navConfig: LinearLayout
+    private lateinit var navLog: LinearLayout
+    private lateinit var pageOverview: View
+    private lateinit var pageConfig: View
+    private lateinit var pageLog: View
+
+    private lateinit var btnEngine: TextView
+    private lateinit var btnPause: TextView
+    private lateinit var btnTheme: ImageView
+
+    private lateinit var ovState: TextView
+    private lateinit var ovTargets: TextView
+    private lateinit var ovSent: TextView
+    private lateinit var ovFailed: TextView
+
     private lateinit var cookieInput: EditText
     private lateinit var usersInput: EditText
     private lateinit var timeInput: EditText
     private lateinit var msgInput: EditText
-    private lateinit var statusText: TextView
+
     private lateinit var logText: TextView
     private lateinit var logScroll: ScrollView
-    private lateinit var btnEngine: Button
 
-    private val levelColors = mapOf(
-        "DEBUG" to 0xFF8E8E93.toInt(),
-        "INFO" to 0xFFF5F5FF.toInt(),
-        "SUCCESS" to 0xFF30D158.toInt(),
-        "WARNING" to 0xFFFF9F0A.toInt(),
-        "ERROR" to 0xFFFF453A.toInt()
-    )
+    // ---------------- 状态 ----------------
+    private var currentTab = 0
+    private var paused = false
+    private var lastStatusLabel = ""
+
+    private data class LogLine(val level: String, val time: String, val msg: String)
+
+    private val logLines = ArrayDeque<LogLine>()
+    private val mainHandler = Handler(Looper.getMainLooper())
+
+    private val snapshotTicker = object : Runnable {
+        override fun run() {
+            if (isFinishing || isDestroyed) return
+            refreshSnapshot()
+            mainHandler.postDelayed(this, 3000)
+        }
+    }
 
     private val eventListener: (String, String?) -> Unit = { ev, json -> onEvent(ev, json) }
 
@@ -58,48 +107,236 @@ class MainActivity : AppCompatActivity() {
         log(if (granted) "SUCCESS" else "WARNING", if (granted) "通知权限已授予" else "未授予通知权限，后台进度通知可能不显示")
     }
 
+    // ---------------- 生命周期 ----------------
     override fun onCreate(savedInstanceState: Bundle?) {
+        applyTheme(ConfigStore.getTheme(this))
+        WindowCompat.setDecorFitsSystemWindows(window, false)
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
+
+        bindViews()
+        applyWindowInsets()
+        setupActions()
+        fillConfigFromEngine()
+        updateThemeIcon()
+
+        cookieInput.setText(ConfigStore.getCookie(this))
+        footVersion.text = "v${versionName()} · 抖音续火助手"
+
+        // 没 Cookie 时直接把用户带到配置页，减少一次猜测
+        if (ConfigStore.getCookie(this).isBlank()) {
+            selectTab(1, animate = false)
+            log("WARNING", "还没有登录凭证，请先在「配置」页登录或粘贴 Cookie")
+        }
+        requestNotifPermissionIfNeeded()
+        updateEngineUi()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        Engine.addListener(eventListener)
+        mainHandler.removeCallbacks(snapshotTicker)
+        mainHandler.postDelayed(snapshotTicker, 600)
+    }
+
+    override fun onPause() {
+        Engine.removeListener(eventListener)
+        mainHandler.removeCallbacks(snapshotTicker)
+        super.onPause()
+    }
+
+    private fun bindViews() {
+        root = findViewById(R.id.root)
+        heroDot = findViewById(R.id.hero_dot)
+        heroStatus = findViewById(R.id.hero_status)
+        heroEngineState = findViewById(R.id.hero_engine_state)
+        heroDays = findViewById(R.id.hero_days)
+        heroProgressText = findViewById(R.id.hero_progress_text)
+        heroProgress = findViewById(R.id.hero_progress)
+        heroNext = findViewById(R.id.hero_next)
+        footVersion = findViewById(R.id.foot_version)
+
+        navOverview = findViewById(R.id.nav_overview)
+        navConfig = findViewById(R.id.nav_config)
+        navLog = findViewById(R.id.nav_log)
+        pageOverview = findViewById(R.id.page_overview)
+        pageConfig = findViewById(R.id.page_config)
+        pageLog = findViewById(R.id.page_log)
+
+        btnEngine = findViewById(R.id.btn_engine)
+        btnPause = findViewById(R.id.btn_pause)
+        btnTheme = findViewById(R.id.btn_theme)
+
+        ovState = findViewById(R.id.ov_state)
+        ovTargets = findViewById(R.id.ov_targets)
+        ovSent = findViewById(R.id.ov_sent)
+        ovFailed = findViewById(R.id.ov_failed)
 
         cookieInput = findViewById(R.id.cookie_input)
         usersInput = findViewById(R.id.users_input)
         timeInput = findViewById(R.id.time_input)
         msgInput = findViewById(R.id.msg_input)
-        statusText = findViewById(R.id.status_text)
+
         logText = findViewById(R.id.log_text)
         logScroll = findViewById(R.id.log_scroll)
-        btnEngine = findViewById(R.id.btn_engine)
+    }
 
-        cookieInput.setText(ConfigStore.getCookie(this))
+    /** Android 15 起强制边到边，这里手动吃掉系统栏高度，避免内容被状态栏压住 */
+    private fun applyWindowInsets() {
+        ViewCompat.setOnApplyWindowInsetsListener(root) { v, insets ->
+            val bars = insets.getInsets(
+                WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
+            )
+            v.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+            insets
+        }
+    }
 
-        findViewById<Button>(R.id.btn_save_cookie).setOnClickListener {
+    private fun setupActions() {
+        navOverview.setOnClickListener { selectTab(0) }
+        navConfig.setOnClickListener { selectTab(1) }
+        navLog.setOnClickListener { selectTab(2) }
+
+        btnEngine.setOnClickListener { toggleEngine() }
+        btnPause.setOnClickListener { togglePause() }
+        btnTheme.setOnClickListener { cycleTheme() }
+
+        findViewById<TextView>(R.id.btn_send_now).setOnClickListener {
+            if (!Engine.isRunning()) { toast("请先启动引擎"); return@setOnClickListener }
+            Engine.command("start", null)
+            log("INFO", "已下发「立即发送」")
+        }
+
+        findViewById<TextView>(R.id.btn_fetch_users).setOnClickListener { fetchUsers() }
+        findViewById<TextView>(R.id.btn_fetch_users_config).setOnClickListener { fetchUsers() }
+
+        findViewById<TextView>(R.id.btn_reset_day).setOnClickListener {
+            if (!Engine.isRunning()) { toast("请先启动引擎"); return@setOnClickListener }
+            Engine.command("resetDay", null)
+            log("INFO", "已重置今日状态")
+        }
+
+        findViewById<TextView>(R.id.btn_login).setOnClickListener {
+            loginLauncher.launch(Intent(this, LoginActivity::class.java))
+        }
+
+        findViewById<TextView>(R.id.btn_save_cookie).setOnClickListener {
             val c = cookieInput.text.toString()
             if (c.isBlank()) { toast("请先填写 Cookie"); return@setOnClickListener }
             ConfigStore.saveCookie(this, c)
             Engine.applyCookie(this)
             log("SUCCESS", "Cookie 已保存")
         }
-        findViewById<Button>(R.id.btn_login).setOnClickListener {
-            loginLauncher.launch(Intent(this, LoginActivity::class.java))
+
+        findViewById<TextView>(R.id.btn_apply_config).setOnClickListener { applyConfig() }
+
+        findViewById<ImageView>(R.id.btn_clear_log).setOnClickListener {
+            logLines.clear()
+            logText.text = "已清空"
+            logText.setTextColor(color(R.color.dfh_text_dim))
         }
-        findViewById<Button>(R.id.btn_apply_config).setOnClickListener { applyConfig() }
-        btnEngine.setOnClickListener { toggleEngine() }
 
-        requestNotifPermissionIfNeeded()
-        updateEngineButton()
+        findViewById<ImageView>(R.id.btn_copy_log).setOnClickListener {
+            val cm = getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager
+            cm.setPrimaryClip(android.content.ClipData.newPlainText("dfh-log", logText.text.toString()))
+            toast("日志已复制")
+        }
+
+        // 时间快捷填充
+        val timeChips = mapOf(
+            R.id.chip_t1 to "00:01:00",
+            R.id.chip_t2 to "07:30:00",
+            R.id.chip_t3 to "12:00:00",
+            R.id.chip_t4 to "21:00:00"
+        )
+        timeChips.forEach { (id, value) ->
+            findViewById<TextView>(id).setOnClickListener { timeInput.setText(value) }
+        }
+
+        // 消息占位符插入
+        val msgChips = mapOf(
+            R.id.chip_m1 to "[天数]",
+            R.id.chip_m2 to "[重燃进度]",
+            R.id.chip_m3 to "[剩余天数]"
+        )
+        msgChips.forEach { (id, token) ->
+            findViewById<TextView>(id).setOnClickListener {
+                val start = msgInput.selectionStart.coerceAtLeast(0)
+                msgInput.text.insert(start, token)
+            }
+        }
     }
 
-    override fun onResume() {
-        super.onResume()
-        Engine.addListener(eventListener)
+    // ---------------- 主题 ----------------
+    private fun applyTheme(theme: String) {
+        val mode = when (theme) {
+            "light" -> AppCompatDelegate.MODE_NIGHT_NO
+            "dark" -> AppCompatDelegate.MODE_NIGHT_YES
+            else -> AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM
+        }
+        AppCompatDelegate.setDefaultNightMode(mode)
     }
 
-    override fun onPause() {
-        Engine.removeListener(eventListener)
-        super.onPause()
+    private fun cycleTheme() {
+        val next = when (ConfigStore.getTheme(this)) {
+            "auto" -> "light"
+            "light" -> "dark"
+            else -> "auto"
+        }
+        ConfigStore.saveTheme(this, next)
+        applyTheme(next)
+        updateThemeIcon()
+        toast(
+            when (next) {
+                "light" -> "已切换亮色主题"
+                "dark" -> "已切换暗色主题"
+                else -> "已跟随系统主题"
+            }
+        )
     }
 
+    private fun updateThemeIcon() {
+        val icon = when (ConfigStore.getTheme(this)) {
+            "light" -> R.drawable.ic_sun
+            "dark" -> R.drawable.ic_moon
+            else -> R.drawable.ic_theme_auto
+        }
+        btnTheme.setImageResource(icon)
+    }
+
+    // ---------------- 底部导航切换 ----------------
+    private fun selectTab(index: Int, animate: Boolean = true) {
+        currentTab = index
+        val pages = arrayOf(pageOverview, pageConfig, pageLog)
+        val navs = arrayOf(navOverview, navConfig, navLog)
+        val iconIds = intArrayOf(R.id.nav_icon_overview, R.id.nav_icon_config, R.id.nav_icon_log)
+        val labelIds = intArrayOf(R.id.nav_label_overview, R.id.nav_label_config, R.id.nav_label_log)
+
+        pages.forEachIndexed { i, view ->
+            if (i == index) {
+                view.visibility = View.VISIBLE
+                if (animate) {
+                    view.alpha = 0f
+                    view.translationY = 10f * resources.displayMetrics.density
+                    view.animate().alpha(1f).translationY(0f).setDuration(180).start()
+                }
+            } else {
+                view.visibility = View.GONE
+            }
+        }
+
+        navs.forEachIndexed { i, nav ->
+            val selected = i == index
+            nav.setBackgroundResource(if (selected) R.drawable.bg_nav_item else R.drawable.ripple_nav)
+            nav.findViewById<ImageView>(iconIds[i])
+                .setColorFilter(color(if (selected) R.color.dfh_primary else R.color.dfh_text_mute))
+            val label = nav.findViewById<TextView>(labelIds[i])
+            label.setTextColor(color(if (selected) R.color.dfh_primary else R.color.dfh_text_mute))
+            label.setTypeface(null, if (selected) Typeface.BOLD else Typeface.NORMAL)
+        }
+    }
+
+    // ---------------- 引擎 ----------------
     private fun requestNotifPermissionIfNeeded() {
         if (Build.VERSION.SDK_INT >= 33 &&
             ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS)
@@ -115,17 +352,84 @@ class MainActivity : AppCompatActivity() {
             log("INFO", "引擎已停止")
         } else {
             if (ConfigStore.getCookie(this).isBlank()) {
-                toast("请先填写或登录获取 Cookie")
+                toast("请先登录或填写 Cookie")
+                selectTab(1)
                 return
             }
             EngineService.start(this)
             log("INFO", "引擎启动中…")
         }
-        updateEngineButton()
+        updateEngineUi()
     }
 
-    private fun updateEngineButton() {
-        btnEngine.text = if (Engine.isRunning()) "停止引擎" else "启动引擎"
+    private fun togglePause() {
+        if (!Engine.isRunning()) { toast("请先启动引擎"); return@togglePause }
+        Engine.command("togglePause", null)
+        paused = !paused
+        log("INFO", if (paused) "已暂停，点「继续」恢复" else "已继续")
+        updatePauseButton()
+    }
+
+    private fun updateEngineUi() {
+        val running = Engine.isRunning()
+        btnEngine.text = if (running) "停止引擎" else "启动引擎"
+        if (running) {
+            ovState.text = "运行中"
+            heroEngineState.text = "引擎运行中"
+        } else {
+            ovState.text = "未启动"
+            heroEngineState.text = "引擎未运行"
+            setHeroStatus("未启动", R.color.dfh_text_mute)
+            heroDays.text = "--"
+            heroProgressText.text = "0 / 0"
+            heroProgress.progress = 0
+            heroNext.text = "下次发送 · 等待设定"
+            btnPause.text = "暂停"
+        }
+    }
+
+    private fun updatePauseButton() {
+        btnPause.text = if (paused) "继续" else "暂停"
+    }
+
+    private fun refreshSnapshot() {
+        if (!Engine.isRunning()) { updateEngineUi(); return }
+        Engine.querySnapshot { snap ->
+            if (snap == null) return@querySnapshot
+            paused = snap.optBoolean("paused", paused)
+            updatePauseButton()
+
+            val sent = snap.optInt("sentCount", 0)
+            val total = snap.optInt("totalUsers", 0)
+            heroProgressText.text = "$sent / $total"
+            heroProgress.progress = if (total > 0) (sent * 100 / total).coerceIn(0, 100) else 0
+            ovSent.text = sent.toString()
+            ovTargets.text = "$total 人"
+
+            val failed = snap.optJSONArray("failedList")?.length() ?: 0
+            ovFailed.text = failed.toString()
+
+            val days = snap.optInt("fireDays", 0)
+            heroDays.text = if (days > 0) days.toString() else "--"
+
+            heroNext.text = "下次发送 · " + formatNextTime(snap.optString("nextTime", ""))
+
+            val state = snap.optString("state", "")
+            if (state.isNotBlank()) {
+                setHeroStatus(stateLabel(state), stateColor(state))
+                ovState.text = if (paused) "已暂停" else stateLabel(state)
+            }
+        }
+    }
+
+    private fun formatNextTime(raw: String): String {
+        if (raw.isBlank() || raw == "null") return "等待设定"
+        return try {
+            val time = Instant.parse(raw).atZone(ZoneId.systemDefault())
+            String.format(Locale.getDefault(), "%02d:%02d", time.hour, time.minute)
+        } catch (_: Throwable) {
+            "等待设定"
+        }
     }
 
     private fun applyConfig() {
@@ -133,6 +437,7 @@ class MainActivity : AppCompatActivity() {
         val time = timeInput.text.toString().trim()
         val msg = msgInput.text.toString()
 
+        if (!Engine.isRunning()) { toast("请先启动引擎再下发配置"); return }
         if (users.isNotBlank()) {
             Engine.command("setTargetUsers", JSONObject().put("list", users).toString())
         }
@@ -140,9 +445,58 @@ class MainActivity : AppCompatActivity() {
         if (time.isNotBlank()) cfg.put("sendTime", time)
         if (msg.isNotBlank()) cfg.put("customMessage", msg)
         if (cfg.length() > 0) Engine.command("setConfig", cfg.toString())
-        log("INFO", "配置已下发")
+        log("SUCCESS", "配置已下发")
+        toast("配置已应用")
+        refreshSnapshot()
     }
 
+    /** 引擎里已有的配置回填到表单，避免用户在手机上重复输入 */
+    private fun fillConfigFromEngine() {
+        Engine.query("snapshot", null) { text ->
+            val snap = try { text?.let { JSONObject(it) } } catch (_: Throwable) { null } ?: return@query
+            val cfg = snap.optJSONObject("config") ?: return@query
+            if (usersInput.text.isBlank()) {
+                val users = cfg.optString("targetUsernames", "")
+                if (users.isNotBlank()) usersInput.setText(users)
+            }
+            if (timeInput.text.isBlank()) {
+                val t = cfg.optString("sendTime", "")
+                if (t.isNotBlank()) timeInput.setText(t)
+            }
+            if (msgInput.text.isBlank()) {
+                val m = cfg.optString("customMessage", "")
+                if (m.isNotBlank()) msgInput.setText(m)
+            }
+        }
+    }
+
+    private fun fetchUsers() {
+        if (!Engine.isRunning()) { toast("请先启动引擎"); return }
+        toast("正在读取好友列表…")
+        log("INFO", "开始读取会话列表中的好友…")
+        Engine.query("getUserList", null) { text ->
+            val obj = try { text?.let { JSONObject(it) } } catch (_: Throwable) { null }
+            val arr: JSONArray? = obj?.optJSONArray("users")
+            if (arr == null || arr.length() == 0) {
+                toast("没有读到好友，请确认已登录且会话列表已加载")
+                log("WARNING", "好友列表为空，可能是会话列表还没加载完")
+                return@query
+            }
+            val names = ArrayList<String>(arr.length())
+            for (i in 0 until arr.length()) {
+                val n = arr.optString(i, "").trim()
+                if (n.isNotEmpty() && !names.contains(n)) names.add(n)
+            }
+            val joined = names.joinToString("\n")
+            usersInput.setText(joined)
+            Engine.command("setTargetUsers", JSONObject().put("list", joined).toString())
+            toast("已获取 ${names.size} 位好友")
+            log("SUCCESS", "已获取 ${names.size} 位好友并写入目标列表")
+            selectTab(1)
+        }
+    }
+
+    // ---------------- 事件 ----------------
     private fun onEvent(ev: String, json: String?) {
         val data = parseJson(json)
         when (ev) {
@@ -154,7 +508,10 @@ class MainActivity : AppCompatActivity() {
             }
             "state" -> {
                 val to = data?.optString("to") ?: ""
-                statusText.text = stateLabel(to)
+                if (to.isNotBlank()) {
+                    setHeroStatus(stateLabel(to), stateColor(to))
+                    ovState.text = if (paused) "已暂停" else stateLabel(to)
+                }
             }
             "sent" -> {
                 val u = data?.optString("username") ?: "?"
@@ -170,10 +527,13 @@ class MainActivity : AppCompatActivity() {
                 val sc = data?.optInt("sentCount") ?: 0
                 val fc = data?.optInt("failCount") ?: 0
                 log(if (st == "all_failed") "ERROR" else "SUCCESS", "本轮完成：成功 $sc 失败 $fc")
-                statusText.text = "已完成"
-                updateEngineButton()
+                setHeroStatus("已完成", R.color.dfh_success)
+                refreshSnapshot()
             }
-            "ready" -> log("INFO", "引擎就绪")
+            "ready" -> {
+                log("INFO", "引擎就绪")
+                refreshSnapshot()
+            }
             "notification" -> {
                 val title = data?.optString("title") ?: "抖音续火助手"
                 val text = data?.optString("text") ?: ""
@@ -181,6 +541,24 @@ class MainActivity : AppCompatActivity() {
             }
             "error" -> log("ERROR", data?.optString("msg") ?: "未知错误")
         }
+    }
+
+    private fun setHeroStatus(label: String, colorRes: Int) {
+        heroStatus.text = label
+        if (lastStatusLabel == label) return
+        lastStatusLabel = label
+        heroDot.backgroundTintList = android.content.res.ColorStateList.valueOf(color(colorRes))
+        // 状态变化给个轻微呼吸，避免整屏静止
+        heroStatus.animate().alpha(0.55f).setDuration(90).withEndAction {
+            heroStatus.animate().alpha(1f).setDuration(140).start()
+        }.start()
+    }
+
+    private fun stateColor(state: String): Int = when (state) {
+        "Searching", "Sending", "Retrying" -> R.color.dfh_flame_start
+        "Done" -> R.color.dfh_success
+        "Paused" -> R.color.dfh_warn
+        else -> R.color.dfh_text_mute
     }
 
     private fun stateLabel(s: String): String = when (s) {
@@ -193,21 +571,58 @@ class MainActivity : AppCompatActivity() {
         else -> s
     }
 
+    // ---------------- 日志 ----------------
+    private fun log(level: String, msg: String) = log(level, msg, now())
+
+    private fun log(level: String, msg: String, time: String) {
+        logLines.addLast(LogLine(level, time, msg))
+        while (logLines.size > 400) logLines.removeFirst()
+        renderLog()
+        logScroll.post { logScroll.fullScroll(ScrollView.FOCUS_DOWN) }
+    }
+
+    private fun renderLog() {
+        val sb = SpannableStringBuilder()
+        logLines.forEach { line ->
+            val start = sb.length
+            sb.append("${line.time}  ${line.msg}\n")
+            val c = color(levelColor(line.level))
+            sb.setSpan(
+                ForegroundColorSpan(c),
+                start + 10, sb.length - 1,
+                Spannable.SPAN_EXCLUSIVE_EXCLUSIVE
+            )
+            sb.setSpan(
+                ForegroundColorSpan(color(R.color.dfh_text_mute)),
+                0, start + 9,
+                Spannable.SPAN_EXCLUSIVE_EXCLUSIVE
+            )
+        }
+        logText.text = sb
+    }
+
+    private fun levelColor(level: String): Int = when (level) {
+        "SUCCESS" -> R.color.dfh_success
+        "WARNING" -> R.color.dfh_warn
+        "ERROR" -> R.color.dfh_error
+        "DEBUG" -> R.color.dfh_text_mute
+        else -> R.color.dfh_text
+    }
+
+    // ---------------- 小工具 ----------------
     private fun parseJson(json: String?): JSONObject? {
         if (json.isNullOrBlank()) return null
         return try { JSONObject(json) } catch (_: Throwable) { null }
     }
 
+    private fun color(res: Int): Int = ContextCompat.getColor(this, res)
+
     private fun now(): String = SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date())
 
-    private fun log(level: String, msg: String) = log(level, msg, now())
-
-    private fun log(level: String, msg: String, time: String) {
-        val color = levelColors[level] ?: Color.LTGRAY
-        val line = SpannableStringBuilder("[${time}] [${level}] ${msg}\n")
-        line.setSpan(ForegroundColorSpan(color), 0, line.length, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
-        logText.append(line)
-        logScroll.post { logScroll.fullScroll(ScrollView.FOCUS_DOWN) }
+    private fun versionName(): String = try {
+        packageManager.getPackageInfo(packageName, 0).versionName ?: ""
+    } catch (_: Throwable) {
+        ""
     }
 
     private fun toast(msg: String) = Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()

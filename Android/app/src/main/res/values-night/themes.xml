@@ -1,12 +1,20 @@
 <resources xmlns:tools="http://schemas.android.com/tools">
-    <!-- 亮/暗自动跟随系统（DayNight），亮色为默认 -->
+    <!-- 暗色下系统栏图标改白 -->
     <style name="Base.Theme.DouyinFireHelper" parent="Theme.Material3.DayNight.NoActionBar">
         <item name="colorPrimary">@color/dfh_primary</item>
-        <item name="colorSecondary">@color/dfh_secondary</item>
         <item name="colorOnPrimary">@color/dfh_on_primary</item>
-        <item name="android:windowBackground">@color/dfh_bg</item>
-        <item name="android:statusBarColor">@color/dfh_bg</item>
-        <item name="android:navigationBarColor">@color/dfh_bg</item>
+        <item name="colorSecondary">@color/dfh_secondary</item>
+        <item name="colorSurface">@color/dfh_surface</item>
+        <item name="colorOutline">@color/dfh_outline</item>
+        <item name="android:colorBackground">@color/dfh_bg</item>
+        <item name="android:textColorPrimary">@color/dfh_text</item>
+        <item name="android:textColorSecondary">@color/dfh_text_dim</item>
+        <item name="android:windowBackground">@drawable/bg_app</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
+        <item name="android:windowDrawsSystemBarBackgrounds">true</item>
     </style>
 
     <style name="Theme.DouyinFireHelper" parent="Base.Theme.DouyinFireHelper" />

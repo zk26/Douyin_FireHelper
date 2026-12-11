@@ -128,6 +128,49 @@ object Engine {
         wv.evaluateJavascript(code) {}
     }
 
+    /**
+     * 带返回值的指令：把 __dfhCommand 的结果序列化成 JSON 字符串回调到主线程。
+     * evaluateJavascript 回传的是「JS 值的 JSON 表示」，字符串会被再包一层引号，
+     * 所以这里统一返回解码后的 JSON 文本，由调用方决定怎么解析。
+     */
+    fun query(cmd: String, argsJson: String?, cb: (String?) -> Unit) {
+        val wv = webView
+        if (wv == null) { cb(null); return }
+        val args = argsJson ?: "undefined"
+        val code = "JSON.stringify((window.__dfhCommand && window.__dfhCommand(\"$cmd\", $args)) || null)"
+        try {
+            wv.evaluateJavascript(code) { result ->
+                val text = decodeJsString(result)
+                mainHandler.post { cb(text) }
+            }
+        } catch (_: Throwable) {
+            cb(null)
+        }
+    }
+
+    /** 把 evaluateJavascript 的字符串字面量解码成原始文本；null / "null" 归一成 null */
+    private fun decodeJsString(raw: String?): String? {
+        if (raw.isNullOrBlank() || raw == "null") return null
+        return try {
+            val v = org.json.JSONTokener(raw).nextValue()
+            when (v) {
+                is String -> if (v == "null") null else v
+                null -> null
+                else -> v.toString()
+            }
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    /** 拉一次引擎快照（状态 / 火花天数 / 进度 / 下次发送） */
+    fun querySnapshot(cb: (org.json.JSONObject?) -> Unit) {
+        query("snapshot", null) { text ->
+            val obj = try { text?.let { org.json.JSONObject(it) } } catch (_: Throwable) { null }
+            cb(obj)
+        }
+    }
+
     fun stop() {
         webView?.let { wv ->
             webView = null

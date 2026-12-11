@@ -1,0 +1,66 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 液态玻璃需要鲜亮底才显形：基础渐变 + 三颗彩色光斑（mesh） -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item>
+        <shape android:shape="rectangle">
+            <gradient
+                android:angle="270"
+                android:startColor="@color/dfh_wash_top"
+                android:endColor="@color/dfh_wash_bottom" />
+        </shape>
+    </item>
+
+    <!-- 左上 · 靛紫光斑 -->
+    <item
+        android:width="380dp"
+        android:height="380dp"
+        android:gravity="top|start"
+        android:start="-130dp"
+        android:top="-150dp">
+        <shape android:shape="oval">
+            <gradient
+                android:type="radial"
+                android:centerX="0.5"
+                android:centerY="0.5"
+                android:gradientRadius="190dp"
+                android:startColor="@color/dfh_blob_1"
+                android:endColor="@color/dfh_blob_1_fade" />
+        </shape>
+    </item>
+
+    <!-- 右上 · 青色光斑 -->
+    <item
+        android:width="320dp"
+        android:height="320dp"
+        android:gravity="top|end"
+        android:end="-110dp"
+        android:top="-40dp">
+        <shape android:shape="oval">
+            <gradient
+                android:type="radial"
+                android:centerX="0.5"
+                android:centerY="0.5"
+                android:gradientRadius="160dp"
+                android:startColor="@color/dfh_blob_2"
+                android:endColor="@color/dfh_blob_2_fade" />
+        </shape>
+    </item>
+
+    <!-- 中下 · 粉色光斑 -->
+    <item
+        android:width="420dp"
+        android:height="420dp"
+        android:gravity="bottom|start"
+        android:start="-90dp"
+        android:bottom="-160dp">
+        <shape android:shape="oval">
+            <gradient
+                android:type="radial"
+                android:centerX="0.5"
+                android:centerY="0.5"
+                android:gradientRadius="210dp"
+                android:startColor="@color/dfh_blob_3"
+                android:endColor="@color/dfh_blob_3_fade" />
+        </shape>
+    </item>
+</layer-list>

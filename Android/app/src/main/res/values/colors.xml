@@ -2,19 +2,60 @@
     <color name="black">#FF000000</color>
     <color name="white">#FFFFFFFF</color>
 
-    <!-- 抖音续火助手 · 亮色（默认）—— 深空科技主色 + 浅色表面 -->
-    <color name="dfh_bg">#F5F6FA</color>
+    <!-- ============================================================
+         抖音续火助手 · 亮色主题（液态玻璃）
+         视觉语言：鲜亮 mesh 渐变底 + 半透明玻璃面板 + 1dp 高光描边。
+         玻璃只有一种厚度（卡片/输入框/导航同源），间距走 4dp 刻度。
+         ============================================================ -->
+    <color name="dfh_bg">#F1F2FA</color>
+    <color name="dfh_wash_top">#EDEFFF</color>
+    <color name="dfh_wash_bottom">#F9FAFE</color>
+
+    <!-- 底部 mesh 光斑 -->
+    <color name="dfh_blob_1">#C9C3FF</color>
+    <color name="dfh_blob_1_fade">#00C9C3FF</color>
+    <color name="dfh_blob_2">#A9E6F5</color>
+    <color name="dfh_blob_2_fade">#00A9E6F5</color>
+    <color name="dfh_blob_3">#FFC9DC</color>
+    <color name="dfh_blob_3_fade">#00FFC9DC</color>
+
+    <!-- 玻璃面板（唯一厚度） -->
+    <color name="dfh_glass">#96FFFFFF</color>
+    <color name="dfh_glass_stroke">#8CFFFFFF</color>
+    <color name="dfh_glass_inset">#59FFFFFF</color>
+    <color name="dfh_glass_chip">#7AFFFFFF</color>
+    <color name="dfh_glass_button">#F0FFFFFF</color>
+
+    <color name="dfh_primary">#6C5CE7</color>
+    <color name="dfh_primary_dark">#5347D6</color>
+    <color name="dfh_primary_soft">#DCD8FF</color>
+    <color name="dfh_secondary">#12B8A6</color>
+    <color name="dfh_outline">#C9CCE0</color>
     <color name="dfh_surface">#FFFFFF</color>
-    <color name="dfh_surface_2">#EEF0F6</color>
-    <color name="dfh_primary">#6C63FF</color>
-    <color name="dfh_primary_dark">#5A52E0</color>
-    <color name="dfh_secondary">#2BB3B3</color>
-    <color name="dfh_accent">#FF6584</color>
-    <color name="dfh_text">#1A1A2E</color>
-    <color name="dfh_text_dim">#8E8E93</color>
-    <color name="dfh_success">#30D158</color>
-    <color name="dfh_warn">#FF9F0A</color>
-    <color name="dfh_error">#FF453A</color>
-    <color name="dfh_outline">#E5E5EA</color>
     <color name="dfh_on_primary">#FFFFFF</color>
+
+    <color name="dfh_text">#17172E</color>
+    <color name="dfh_text_dim">#565B70</color>
+    <color name="dfh_text_mute">#9297AC</color>
+
+    <!-- 状态主卡：深靛→紫红渐变玻璃 -->
+    <color name="dfh_hero_start">#4E46C9</color>
+    <color name="dfh_hero_mid">#7A5BE8</color>
+    <color name="dfh_hero_end">#B453E0</color>
+    <color name="dfh_hero_text">#FFFFFF</color>
+    <color name="dfh_hero_text_dim">#DCD6FF</color>
+    <color name="dfh_hero_stroke">#4DFFFFFF</color>
+    <color name="dfh_hero_pill">#33FFFFFF</color>
+    <color name="dfh_hero_pill_stroke">#40FFFFFF</color>
+
+    <!-- 火苗（关键数字/进度） -->
+    <color name="dfh_flame_start">#FF9A5C</color>
+    <color name="dfh_flame_end">#FF5470</color>
+
+    <color name="dfh_success">#16A34A</color>
+    <color name="dfh_warn">#D97706</color>
+    <color name="dfh_error">#E5484D</color>
+
+    <color name="dfh_ripple">#2E17172E</color>
+    <color name="dfh_scrim">#6617172E</color>
 </resources>

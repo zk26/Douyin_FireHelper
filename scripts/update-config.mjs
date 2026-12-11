@@ -42,10 +42,13 @@ export const githubReleasePage = () =>
 
 /**
  * 更新源数组（顺序即优先级展示顺序，请求永远并行）。
+ * gitee 为保底源（国内直连）：超时更宽松，其余源全失败时仍能兜底。
  * 与 core/update-check.js 的 FEEDS 必须保持一致。
  */
+export const BACKUP_TIMEOUT_MS = 8000;
+
 export const FEEDS = [
-  { name: 'gitee', url: giteeRaw(LATEST_PATH) },
+  { name: 'gitee', url: giteeRaw(LATEST_PATH), timeoutMs: BACKUP_TIMEOUT_MS, backup: true },
   ...FEED_NODES.map((n) => ({ name: n.name, url: nodeRaw(n.host, LATEST_PATH) })),
 ];
 

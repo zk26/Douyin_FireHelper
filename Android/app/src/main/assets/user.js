@@ -1715,7 +1715,8 @@
 // 因此必须零依赖、零顶层副作用、不能用 import/export。
 //
 // 契约：
-//  - 四个源并行竞速，单源超时 2500ms，取版本最高者（比本地新则立即胜出），其余 abort；
+//  - 四个源并行竞速：单源超时 2500ms，保底源 Gitee 放宽到 8000ms，
+//    等保底源返回后再定论，取版本最高者（比本地新则立即胜出），其余 abort；
 //  - 全失败返回 { ok:false }，不抛异常、不弹窗；
 //  - 版本比较是 SemVer 数值比较，忽略 v 前缀。
 // ============================================================
@@ -1731,11 +1732,16 @@
   /** 单源超时（毫秒），冻结值 */
   var TIMEOUT_MS = 2500;
 
-  /** 更新源数组：顺序即优先级展示顺序，但请求是并行的 */
+  /** 保底源（Gitee 国内镜像）超时：更宽松，其余源全失败时仍能兜底 */
+  var BACKUP_TIMEOUT_MS = 8000;
+
+  /** 更新源数组：顺序即优先级展示顺序，但请求是并行的；带 backup 的源为保底源 */
   var FEEDS = [
     {
       name: 'gitee',
-      url: 'https://gitee.com/ikee002/Douyin_FireHelper/raw/main/update/latest.json'
+      url: 'https://gitee.com/ikee002/Douyin_FireHelper/raw/main/update/latest.json',
+      timeoutMs: BACKUP_TIMEOUT_MS,
+      backup: true
     },
     {
       name: 'jsdelivr-gcore',
@@ -1837,6 +1843,13 @@
         return;
       }
 
+      // 全局兜底超时取各源最大值（保底源 Gitee 更宽松），
+      // 保底源未返回前不提前收尾，避免 CDN 旧缓存把「有新版」误判成「已是最新」
+      var maxTimeout = timeoutMs;
+      feeds.forEach(function (f) {
+        if (f && f.timeoutMs && f.timeoutMs > maxTimeout) maxTimeout = f.timeoutMs;
+      });
+
       // 关键：所有请求在同一个同步块内全部发起，绝不串行等待
       feeds.forEach(function (feed) {
         pending++;
@@ -1860,7 +1873,7 @@
         }
         var handle;
         try {
-          handle = request(feed.url, timeoutMs, done);
+          handle = request(feed.url, feed.timeoutMs || timeoutMs, done);
         } catch (err) {
           done({ ok: false, reason: 'throw' });
           return;
@@ -1871,7 +1884,7 @@
       // 超时兜底：取目前已到的最高版本，全失败则静默降级
       timer = setTimeout(function () {
         if (best) win(); else finish({ ok: false, errors: errors });
-      }, timeoutMs);
+      }, maxTimeout);
     });
   }
 

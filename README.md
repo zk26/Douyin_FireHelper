@@ -222,6 +222,13 @@ node scripts/verify-update.mjs
 
 ## 更新日志
 
+### v5.3.9
+
+- 更新源把 Gitee（`ikee002/Douyin_FireHelper`）固定为保底源：单源超时放宽到 8 秒
+- 其余 jsDelivr 节点失败或返回旧缓存时，会等 Gitee 返回后再定论，不再提前误判「已是最新」
+- 每个主题的插画统一放在左侧边栏底部空白处，右上角不再放任何插画
+- 可爱风少女立绘去底（移除棋盘格背景），并扩展到更多页面
+
 ### v5.3.3
 
 - 更新源新增 Gitee 镜像仓库（`@connect` 同步补上 `gitee.com` 与 `raw.giteeusercontent.com`）

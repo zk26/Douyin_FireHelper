@@ -1,6 +1,6 @@
 {
   "version": "5.3.9",
-  "changelog": "- 可爱风少女立绘去底：移除棋盘格背景，边缘干净无黑框\n- 可爱风立绘扩展到全部页面：账号/任务/设置页标题区均有漂浮立绘\n- 控制台立绘下移缩小，不再遮挡顶栏引擎状态\n- 主题下拉改为应用内浮层：不再超出窗口、可滚动、滚动条细化\n- 新增 4 个亮色主题：薄荷 / 晴空 / 柠檬 / 薰衣草，各带专属 SVG 纹样\n- 科技风电路纹理+卡片发光角标；简约风十字网格\n- 所有原生确认框替换为应用内美化弹窗\n- 每个账号卡片可独立获取/选择续火好友；多账号并行定时\n- 账号名自动获取抖音昵称；日志带 [账号名]/[系统] 前缀；系统通知三档",
+  "changelog": "- 更新源把 Gitee（`ikee002/Douyin_FireHelper`）固定为保底源：单源超时放宽到 8 秒\n- 其余 jsDelivr 节点失败或返回旧缓存时，会等 Gitee 返回后再定论，不再提前误判「已是最新」\n- 每个主题的插画统一放在左侧边栏底部空白处，右上角不再放任何插画\n- 可爱风少女立绘去底（移除棋盘格背景），并扩展到更多页面",
   "userscript": {
     "meta": "https://gcore.jsdelivr.net/gh/zk26/Douyin_FireHelper@main/update/DouyinFireHelper.meta.js",
     "install": "https://gcore.jsdelivr.net/gh/zk26/Douyin_FireHelper@main/DouyinFireHelper.user.js"
@@ -11,6 +11,6 @@
   },
   "windows": {
     "url": "https://github.com/zk26/Douyin_FireHelper/releases/download/v5.3.9/DOUyinghuohua-FireHelper-5.3.9-Windows-x64-Portable.exe",
-    "sha256": "22814a381b4827f6609700db5bd7de2c99e10ef2efc939519062dff86031fab2"
+    "sha256": "4e3f503413dd2e6979b22a872ac6a30eeb2f1c7e9d111dcceac2d89dbdc2c76d"
   }
 }

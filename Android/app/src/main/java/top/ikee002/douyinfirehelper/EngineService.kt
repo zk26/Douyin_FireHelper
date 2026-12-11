@@ -46,7 +46,10 @@ class EngineService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         startForeground(NOTIF_ID, buildNotification())
-        Engine.load(this)
+        // 延迟半秒再拉起 WebView，避免引擎初始化与 Activity 首帧抢主线程导致 ANR
+        android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
+            Engine.load(this)
+        }, 500)
         return START_STICKY
     }
 

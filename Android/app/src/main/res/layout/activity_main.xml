@@ -21,17 +21,16 @@
             android:orientation="horizontal">
 
             <FrameLayout
-                android:layout_width="40dp"
-                android:layout_height="40dp"
+                android:layout_width="44dp"
+                android:layout_height="44dp"
                 android:background="@drawable/bg_avatar">
 
                 <ImageView
-                    android:layout_width="22dp"
-                    android:layout_height="22dp"
+                    android:layout_width="30dp"
+                    android:layout_height="30dp"
                     android:layout_gravity="center"
                     android:contentDescription="@string/app_name"
-                    android:src="@drawable/ic_fire"
-                    android:tint="@color/dfh_primary" />
+                    android:src="@drawable/dfh_mascot" />
             </FrameLayout>
 
             <LinearLayout
@@ -81,7 +80,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:orientation="vertical"
-                    android:paddingBottom="16dp">
+                    android:paddingBottom="104dp">
 
                     <!-- 状态主卡 -->
                     <FrameLayout
@@ -471,7 +470,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:orientation="vertical"
-                    android:paddingBottom="16dp">
+                    android:paddingBottom="104dp">
 
                     <!-- 账号 -->
                     <LinearLayout
@@ -504,6 +503,8 @@
                             android:hint="粘贴 douyin.com 的完整 Cookie…"
                             android:importantForAutofill="no"
                             android:inputType="textMultiLine"
+                            android:maxLines="3"
+                            android:scrollbars="vertical"
                             android:minLines="3"
                             android:padding="12dp"
                             android:textColor="@color/dfh_text"
@@ -718,6 +719,7 @@
                 android:background="@drawable/bg_card"
                 android:orientation="vertical"
                 android:padding="14dp"
+                android:paddingBottom="104dp"
                 android:visibility="gone">
 
                 <LinearLayout
@@ -775,16 +777,20 @@
                 </ScrollView>
             </LinearLayout>
         </FrameLayout>
+    </LinearLayout>
 
-        <!-- ===================== 底部导航（悬浮玻璃胶囊） ===================== -->
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="62dp"
-            android:layout_marginTop="8dp"
-            android:layout_marginBottom="4dp"
-            android:background="@drawable/bg_nav_bar"
-            android:orientation="horizontal"
-            android:padding="5dp">
+    <!-- ===================== 底部导航（悬浮玻璃胶囊） ===================== -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="62dp"
+        android:layout_gravity="bottom"
+        android:layout_marginStart="20dp"
+        android:layout_marginEnd="20dp"
+        android:layout_marginBottom="10dp"
+        android:background="@drawable/bg_nav_bar"
+        android:elevation="12dp"
+        android:orientation="horizontal"
+        android:padding="5dp">
 
             <LinearLayout
                 android:id="@+id/nav_overview"
@@ -837,6 +843,5 @@
                     style="@style/DfhNavLabel"
                     android:text="日志" />
             </LinearLayout>
-        </LinearLayout>
     </LinearLayout>
 </FrameLayout>

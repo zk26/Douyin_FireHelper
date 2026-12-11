@@ -30,9 +30,13 @@ object Engine {
 
     private val listeners = CopyOnWriteArrayList<(String, String?) -> Unit>()
     private val mainHandler = Handler(Looper.getMainLooper())
+    private val pendingQueries = java.util.concurrent.ConcurrentHashMap<String, (String?) -> Unit>()
+    private var querySeq = 0
 
     private var webView: WebView? = null
     private var injectionScript: String? = null
+    private var lastLoadMs = 0L
+    private var lastReadyAt = 0L
 
     fun addListener(l: (String, String?) -> Unit) { listeners.add(l) }
     fun removeListener(l: (String, String?) -> Unit) { listeners.remove(l) }
@@ -40,9 +44,28 @@ object Engine {
     fun isRunning(): Boolean = webView != null
 
     private fun dispatch(ev: String, json: String?) {
+        if (ev == "__dfhQuery") { resolveQuery(json); return }
+        if (ev == "ready") lastReadyAt = System.currentTimeMillis()
         for (l in listeners) {
             try { l(ev, json) } catch (_: Throwable) {}
         }
+    }
+
+    /** 页面注入完成、引擎脚本就绪过至少一次 */
+    fun isPageReady(): Boolean = lastReadyAt > 0 && webView != null
+
+    private fun resolveQuery(json: String?) {
+        val obj = try { json?.let { org.json.JSONObject(it) } } catch (_: Throwable) { null } ?: return
+        val id = obj.optString("id")
+        val cb = pendingQueries.remove(id) ?: return
+        val data: String? = if (obj.optBoolean("ok")) {
+            when (val d = obj.opt("data")) {
+                null, org.json.JSONObject.NULL -> null
+                is String -> d
+                else -> d.toString()
+            }
+        } else null
+        cb(data)
     }
 
     private fun readAsset(ctx: Context, name: String): String =
@@ -118,6 +141,11 @@ object Engine {
     fun load(ctx: Context) {
         val wv = ensure(ctx)
         applyCookie(ctx)
+        // 防抖：短时间内的重复 start（如 onCreate/onResume 连续触发）不重复加载页面，
+        // 重复 loadUrl 会让主线程叠加两次重渲染，可能触发 ANR
+        val now = System.currentTimeMillis()
+        if (now - lastLoadMs < 3000) return
+        lastLoadMs = now
         wv.loadUrl(CHAT_URL)
     }
 
@@ -129,37 +157,39 @@ object Engine {
     }
 
     /**
-     * 带返回值的指令：把 __dfhCommand 的结果序列化成 JSON 字符串回调到主线程。
-     * evaluateJavascript 回传的是「JS 值的 JSON 表示」，字符串会被再包一层引号，
-     * 所以这里统一返回解码后的 JSON 文本，由调用方决定怎么解析。
+     * 带返回值的指令。__dfhCommand 可能返回 Promise（如 getUserList 的滚动扫描），
+     * 而 WebView.evaluateJavascript 不会 await Promise（Electron 的 executeJavaScript 会），
+     * 所以这里走 JS 桥回调：页面侧 Promise 完成后经 __dfhHost.emit("__dfhQuery") 回传结果。
+     * 超时 30s 视为失败返回 null。
      */
     fun query(cmd: String, argsJson: String?, cb: (String?) -> Unit) {
         val wv = webView
         if (wv == null) { cb(null); return }
         val args = argsJson ?: "undefined"
-        val code = "JSON.stringify((window.__dfhCommand && window.__dfhCommand(\"$cmd\", $args)) || null)"
-        try {
-            wv.evaluateJavascript(code) { result ->
-                val text = decodeJsString(result)
-                mainHandler.post { cb(text) }
-            }
-        } catch (_: Throwable) {
-            cb(null)
-        }
-    }
+        querySeq += 1
+        val id = querySeq.toString()
+        pendingQueries[id] = cb
+        mainHandler.postDelayed({
+            pendingQueries.remove(id)?.invoke(null)
+        }, 30_000L)
 
-    /** 把 evaluateJavascript 的字符串字面量解码成原始文本；null / "null" 归一成 null */
-    private fun decodeJsString(raw: String?): String? {
-        if (raw.isNullOrBlank() || raw == "null") return null
-        return try {
-            val v = org.json.JSONTokener(raw).nextValue()
-            when (v) {
-                is String -> if (v == "null") null else v
-                null -> null
-                else -> v.toString()
-            }
+        val code = "(function(){" +
+            "var __id='$id';" +
+            "function __done(ok,data){try{window.__dfhHost.emit('__dfhQuery',JSON.stringify({id:__id,ok:ok,data:data}))}catch(e){}}" +
+            "var __n=0;" +
+            "function __poll(){" +
+            "var f=window.__dfhCommand;" +
+            "if(typeof f!=='function'){if(++__n>40){__done(false,'__dfhCommand not ready');return}setTimeout(__poll,250);return}" +
+            "try{var r=f(\"$cmd\",$args);" +
+            "Promise.resolve(r).then(function(v){__done(true,v)},function(e){__done(false,String((e&&e.message)||e))});}" +
+            "catch(e){__done(false,String((e&&e.message)||e))}}" +
+            "try{__poll()}catch(e){__done(false,String((e&&e.message)||e))}" +
+            "})()"
+        try {
+            wv.evaluateJavascript(code) {}
         } catch (_: Throwable) {
-            null
+            pendingQueries.remove(id)
+            mainHandler.post { cb(null) }
         }
     }
 

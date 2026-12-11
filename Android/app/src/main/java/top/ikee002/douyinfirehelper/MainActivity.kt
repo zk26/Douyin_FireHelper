@@ -75,6 +75,9 @@ class MainActivity : AppCompatActivity() {
     private var currentTab = 0
     private var paused = false
     private var lastStatusLabel = ""
+    private var maskedCookie: String? = null
+    private var userStoppedEngine = false
+    private var pendingFetchUsers = false
 
     private data class LogLine(val level: String, val time: String, val msg: String)
 
@@ -95,9 +98,10 @@ class MainActivity : AppCompatActivity() {
         ActivityResultContracts.StartActivityForResult()
     ) { result ->
         if (result.resultCode == RESULT_OK) {
-            cookieInput.setText(ConfigStore.getCookie(this))
+            showCookieMasked()
             Engine.applyCookie(this)
             log("SUCCESS", "已获取并保存 Cookie")
+            autoStartEngineIfNeeded()
         }
     }
 
@@ -111,6 +115,10 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         applyTheme(ConfigStore.getTheme(this))
         WindowCompat.setDecorFitsSystemWindows(window, false)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            // 关闭手势条对比度强制兜底，避免底部出现一块系统绘制的色块
+            window.isNavigationBarContrastEnforced = false
+        }
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
 
@@ -120,7 +128,7 @@ class MainActivity : AppCompatActivity() {
         fillConfigFromEngine()
         updateThemeIcon()
 
-        cookieInput.setText(ConfigStore.getCookie(this))
+        showCookieMasked()
         footVersion.text = "v${versionName()} · 抖音续火助手"
 
         // 没 Cookie 时直接把用户带到配置页，减少一次猜测
@@ -137,6 +145,7 @@ class MainActivity : AppCompatActivity() {
         Engine.addListener(eventListener)
         mainHandler.removeCallbacks(snapshotTicker)
         mainHandler.postDelayed(snapshotTicker, 600)
+        autoStartEngineIfNeeded()
     }
 
     override fun onPause() {
@@ -221,10 +230,17 @@ class MainActivity : AppCompatActivity() {
         }
 
         findViewById<TextView>(R.id.btn_save_cookie).setOnClickListener {
-            val c = cookieInput.text.toString()
-            if (c.isBlank()) { toast("请先填写 Cookie"); return@setOnClickListener }
-            ConfigStore.saveCookie(this, c)
+            val input = cookieInput.text.toString()
+            if (input.isBlank()) { toast("请先填写 Cookie"); return@setOnClickListener }
+            if (maskedCookie != null && input == maskedCookie) {
+                // 输入框里是脱敏预览，说明用户没改，直接复用已保存的 Cookie
+                Engine.applyCookie(this)
+                log("SUCCESS", "Cookie 已生效（使用已保存的登录凭证）")
+                return@setOnClickListener
+            }
+            ConfigStore.saveCookie(this, input)
             Engine.applyCookie(this)
+            showCookieMasked()
             log("SUCCESS", "Cookie 已保存")
         }
 
@@ -304,6 +320,30 @@ class MainActivity : AppCompatActivity() {
         btnTheme.setImageResource(icon)
     }
 
+    // ---------------- Cookie 脱敏显示 ----------------
+    /** 输入框只展示截断预览，避免超长 Cookie 把页面撑爆；真实值始终存在 ConfigStore */
+    private fun showCookieMasked() {
+        val c = ConfigStore.getCookie(this)
+        if (c.isBlank()) {
+            maskedCookie = null
+            return
+        }
+        maskedCookie = "${c.take(24)}…（已保存，共 ${c.length} 字符）"
+        cookieInput.setText(maskedCookie)
+        cookieInput.setSelection(0)
+    }
+
+    // ---------------- 引擎自动启动 ----------------
+    /** 已有登录凭证时自动拉起引擎，省去手动点「启动引擎」 */
+    private fun autoStartEngineIfNeeded() {
+        if (Engine.isRunning()) return
+        if (userStoppedEngine) return
+        if (ConfigStore.getCookie(this).isBlank()) return
+        EngineService.start(this)
+        log("INFO", "检测到已登录，已自动启动引擎")
+        updateEngineUi()
+    }
+
     // ---------------- 底部导航切换 ----------------
     private fun selectTab(index: Int, animate: Boolean = true) {
         currentTab = index
@@ -348,6 +388,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun toggleEngine() {
         if (Engine.isRunning()) {
+            userStoppedEngine = true
             EngineService.stop(this)
             log("INFO", "引擎已停止")
         } else {
@@ -356,6 +397,7 @@ class MainActivity : AppCompatActivity() {
                 selectTab(1)
                 return
             }
+            userStoppedEngine = false
             EngineService.start(this)
             log("INFO", "引擎启动中…")
         }
@@ -393,7 +435,9 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun refreshSnapshot() {
-        if (!Engine.isRunning()) { updateEngineUi(); return }
+        // 每次快照同步刷新引擎开关文案，覆盖「自动启动后按钮文案没跟上」的情况
+        updateEngineUi()
+        if (!Engine.isRunning()) return
         Engine.querySnapshot { snap ->
             if (snap == null) return@querySnapshot
             paused = snap.optBoolean("paused", paused)
@@ -472,14 +516,30 @@ class MainActivity : AppCompatActivity() {
 
     private fun fetchUsers() {
         if (!Engine.isRunning()) { toast("请先启动引擎"); return }
+        if (!Engine.isPageReady()) {
+            pendingFetchUsers = true
+            toast("抖音页面还在加载，就绪后自动获取…")
+            log("INFO", "页面仍在加载，引擎就绪后将自动获取好友列表")
+            return
+        }
+        doFetchUsers()
+    }
+
+    private fun doFetchUsers() {
+        pendingFetchUsers = false
         toast("正在读取好友列表…")
         log("INFO", "开始读取会话列表中的好友…")
         Engine.query("getUserList", null) { text ->
             val obj = try { text?.let { JSONObject(it) } } catch (_: Throwable) { null }
-            val arr: JSONArray? = obj?.optJSONArray("users")
+            if (obj == null) {
+                toast("读取超时或页面未就绪，请稍后重试")
+                log("WARNING", "好友列表读取失败：引擎无响应（可能页面还没加载完）")
+                return@query
+            }
+            val arr: JSONArray? = obj.optJSONArray("users")
             if (arr == null || arr.length() == 0) {
                 toast("没有读到好友，请确认已登录且会话列表已加载")
-                log("WARNING", "好友列表为空，可能是会话列表还没加载完")
+                log("WARNING", "好友列表为空 source=${obj.optString("source")} dom=${obj.optInt("domCount")} api=${obj.optInt("apiCount")}")
                 return@query
             }
             val names = ArrayList<String>(arr.length())
@@ -533,6 +593,12 @@ class MainActivity : AppCompatActivity() {
             "ready" -> {
                 log("INFO", "引擎就绪")
                 refreshSnapshot()
+                if (pendingFetchUsers) {
+                    // 页面刚就绪时 DOM 可能还在渲染，稍等 1.5s 再补跑
+                    mainHandler.postDelayed({
+                        if (pendingFetchUsers) doFetchUsers()
+                    }, 1500)
+                }
             }
             "notification" -> {
                 val title = data?.optString("title") ?: "抖音续火助手"

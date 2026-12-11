@@ -1,16 +1,16 @@
 {
-  "version": "5.3.12",
-  "changelog": "- Android 端 UI 全量重做为液态玻璃风格：鲜亮渐变底 + 半透明玻璃卡片 + 1dp 高光描边，新增底部导航栏（概览/配置/日志），间距统一 4dp 刻度\n- 修复 Android 登录页不出二维码的问题：改用与 Windows 端一致的抖音 passport 专用扫码登录页 + 桌面 UA，并拦截 bytedance:// 等外部唤起\n- Android release 包改用正式 keystore 签名（密钥保存在仓库外），后续版本升级可正常覆盖安装",
+  "version": "5.3.13",
+  "changelog": "v5.3.13",
   "userscript": {
     "meta": "https://gcore.jsdelivr.net/gh/zk26/Douyin_FireHelper@main/update/DouyinFireHelper.meta.js",
     "install": "https://gcore.jsdelivr.net/gh/zk26/Douyin_FireHelper@main/DouyinFireHelper.user.js"
   },
   "android": {
     "url": "https://github.com/zk26/Douyin_FireHelper/releases",
-    "sha256": "013affca1cd526e7f0a30c23d1c78525694e2a47f808d753c49647f431540d0d"
+    "sha256": "b552f1687bce322e774dade7540618862fef32efab4809afaff79b7fc9212a41"
   },
   "windows": {
-    "url": "https://github.com/zk26/Douyin_FireHelper/releases/download/v5.3.12/DouyinFireHelper.exe",
-    "sha256": "38284922e3bbe1185a6c9242f2c506d2d0ff9e9da3327719833fbdee5b3c376b"
+    "url": "https://github.com/zk26/Douyin_FireHelper/releases",
+    "sha256": "74a5a24bfbd8853978179731e7614ea4ec29c381217e32dfcc245726fde1223f"
   }
 }

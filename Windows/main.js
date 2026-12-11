@@ -3,10 +3,13 @@
 const { app, BrowserWindow, BrowserView, ipcMain, session, shell, Notification, Tray, Menu, nativeImage, nativeTheme } = require('electron');
 const fs = require('fs');
 const path = require('path');
+const https = require('https');
+const crypto = require('crypto');
+const { spawn } = require('child_process');
 const { randomUUID } = require('crypto');
 
 // 应用本身不需要打开任何外部链接，统一拦截自定义协议。
-// 唯一的例外：更新提示里「现在更新」要打开的下载页，由主进程按 URL 精确放行。
+// 应用内更新不再跳浏览器：新版安装包由主进程直接下载到软件所在目录并自动替换。
 const externalAllowPrefixes = [];
 const originalOpenExternal = shell.openExternal.bind(shell);
 shell.openExternal = async url => {
@@ -421,7 +424,7 @@ function createUIWindow() {
     height: 760,
     minWidth: 760,
     minHeight: 600,
-    title: '抖音续火助手 v5.3.10',
+    title: '抖音续火助手 v5.3.11',
     icon: APP_ICON || undefined,
     backgroundColor: nativeTheme.shouldUseDarkColors ? '#0d0d1a' : '#f5f6fa',
     autoHideMenuBar: true,
@@ -454,7 +457,7 @@ function createUIWindow() {
 
 function createTray() {
   tray = new Tray(TRAY_ICON);
-  tray.setToolTip('抖音续火助手 v5.3.10');
+  tray.setToolTip('抖音续火助手 v5.3.11');
   const menu = Menu.buildFromTemplate([
     { label: '打开主界面', click: () => { if (!uiWin || uiWin.isDestroyed()) createUIWindow(); else { uiWin.show(); uiWin.focus(); } } },
     { type: 'separator' },
@@ -486,9 +489,10 @@ function createTray() {
 // gotLock 分支之外注册，块级声明会让它们抛 ReferenceError。
 // ------------------------------------------------------------------
 const UPDATE_IDLE_MS = 5 * 60 * 1000; // 「休息时更新」的空闲等待
-let pendingUpdate = null;              // { version, changelog, url, source, local }
+let pendingUpdate = null;              // { version, changelog, url, sha256, source, local }
 let updateDeferred = false;            // 用户选了「休息时更新」
 let updateIdleTimer = null;
+let updateBusy = false;                // 应用内下载+替换进行中，防重入
 
 function updateLog(level, msg) {
   try { sendToUI('log', { level, msg, time: new Date().toLocaleTimeString('zh-CN', { hour12: false }) }); } catch (_) { /* 忽略 */ }
@@ -502,7 +506,6 @@ function updateLog(level, msg) {
 function rememberPending(info) {
   pendingUpdate = info;
   if (secureStore) secureStore.set('pendingUpdate', info);
-  if (info && info.url && !externalAllowPrefixes.includes(info.url)) externalAllowPrefixes.push(info.url);
 }
 
 function clearPending() {
@@ -512,21 +515,181 @@ function clearPending() {
   if (secureStore) secureStore.del('pendingUpdate');
 }
 
-/** 真正执行更新：打开下载页（绝不自覆盖便携版自身文件） */
+/** 更新进度推给 UI（下载/校验/替换/完成/失败），同步落一行日志 */
+function updateProgress(stage, message, extra) {
+  sendToUI('update-progress', Object.assign({ stage, message }, extra || {}));
+  updateLog(stage === 'error' ? 'WARNING' : 'INFO', message);
+}
+
+/** 下载目录：优先本软件所在目录；不可写（如装在 Program Files）则退回系统临时目录 */
+function pickDownloadDir() {
+  const exeDir = path.dirname(app.getPath('exe'));
+  try {
+    fs.accessSync(exeDir, fs.constants.W_OK);
+    return exeDir;
+  } catch (_) {
+    return app.getPath('temp');
+  }
+}
+
+/**
+ * 下载安装包到 dest，手动跟随重定向（GitHub Release 直链会 302）。
+ * onProgress(received, total) 按 data 块回调。
+ */
+function downloadUpdateFile(url, dest, onProgress) {
+  return new Promise((resolve, reject) => {
+    let settled = false;
+    const done = (err) => {
+      if (settled) return;
+      settled = true;
+      if (err) reject(err); else resolve(dest);
+    };
+    const doGet = (u, depth) => {
+      if (depth > 5) return done(new Error('重定向过多'));
+      let req;
+      try {
+        req = https.get(u, {
+          headers: { 'Cache-Control': 'no-cache', 'User-Agent': 'douyin-fire-helper' },
+          timeout: 60000,
+        }, (res) => {
+          if ([301, 302, 303, 307, 308].includes(res.statusCode) && res.headers.location) {
+            res.resume();
+            return doGet(new URL(res.headers.location, u).href, depth + 1);
+          }
+          if (res.statusCode !== 200) {
+            res.resume();
+            return done(new Error(`下载失败 HTTP ${res.statusCode}`));
+          }
+          const total = Number(res.headers['content-length']) || 0;
+          let received = 0;
+          const out = fs.createWriteStream(dest);
+          res.on('data', (c) => {
+            received += c.length;
+            try { onProgress(received, total); } catch (_) { /* 忽略 */ }
+          });
+          res.on('error', (e) => { try { out.destroy(); } catch (_) { /* 忽略 */ } done(e); });
+          out.on('error', done);
+          out.on('finish', () => out.close(() => done(null)));
+        });
+      } catch (e) {
+        return done(e);
+      }
+      req.on('timeout', () => { try { req.destroy(new Error('下载超时')); } catch (_) { /* 忽略 */ } });
+      req.on('error', done);
+    };
+    doGet(url, 0);
+  });
+}
+
+/** PowerShell 单引号字符串转义 */
+const psStr = (s) => `'${String(s).replace(/'/g, "''")}'`;
+
+/**
+ * 生成「等进程退出 → 换新 exe →（按需）建桌面快捷方式 → 重启」的独立 PowerShell 脚本。
+ * 用 -EncodedCommand（UTF-16LE base64）执行，避免中文路径的批处理编码问题。
+ */
+function buildSwapScript(exePath, tmpFile, shortcutPath) {
+  const leaf = `(Split-Path -LiteralPath ${psStr(exePath)} -Leaf)`;
+  const lines = [
+    "$ErrorActionPreference = 'Stop'",
+    `try { Wait-Process -Id ${process.pid} -Timeout 90 -ErrorAction SilentlyContinue } catch {}`,
+    `$exe = ${psStr(exePath)}`,
+    `$new = ${psStr(tmpFile)}`,
+    '$ok = $false',
+    'for ($i = 0; $i -lt 20 -and -not $ok; $i++) {',
+    '  try {',
+    `    if (Test-Path -LiteralPath ($exe + '.old')) { Remove-Item -LiteralPath ($exe + '.old') -Force }`,
+    `    Rename-Item -LiteralPath $exe -NewName (${leaf} + '.old') -Force`,
+    '    try {',
+    '      Move-Item -LiteralPath $new -Destination $exe -Force',
+    '      $ok = $true',
+    '    } catch {',
+    `      Rename-Item -LiteralPath ($exe + '.old') -NewName (${leaf}) -Force`,
+    '      throw',
+    '    }',
+    '  } catch { Start-Sleep -Milliseconds 500 }',
+    '}',
+    'if (-not $ok) { exit 1 }',
+    `try { Remove-Item -LiteralPath ($exe + '.old') -Force -ErrorAction SilentlyContinue } catch {}`,
+  ];
+  if (shortcutPath) {
+    lines.push('try {',
+      '  $ws = New-Object -ComObject WScript.Shell',
+      `  $lnk = $ws.CreateShortcut(${psStr(shortcutPath)})`,
+      '  $lnk.TargetPath = $exe',
+      '  $lnk.WorkingDirectory = Split-Path -LiteralPath $exe -Parent',
+      '  $lnk.IconLocation = $exe + \',0\'',
+      '  $lnk.Save()',
+      '} catch {}');
+  }
+  lines.push('try { Start-Process -FilePath $exe -WorkingDirectory (Split-Path -LiteralPath $exe -Parent) } catch {}');
+  return lines.join('\n');
+}
+
+/**
+ * 真正执行更新（应用内直更，不再打开浏览器）：
+ *   下载到软件所在目录 → sha256 校验 → 独立 PowerShell 助手等本进程退出后
+ *   替换 exe 并重启；软件不在桌面时顺带在桌面创建快捷方式。
+ * 桌面已放置本软件的用户无需任何后续步骤。
+ */
 async function applyUpdate(reason) {
   const info = pendingUpdate;
   if (!info || !info.url) return false;
+  if (updateBusy) return false;
+  updateBusy = true;
   updateDeferred = false;
   clearTimeout(updateIdleTimer);
-  if (!externalAllowPrefixes.includes(info.url)) externalAllowPrefixes.push(info.url);
   try {
-    await shell.openExternal(info.url);
-    updateLog('INFO', `已打开 v${info.version} 下载页（${reason}）`);
+    const exePath = app.getPath('exe');
+    const exeDir = path.dirname(exePath);
+    const dir = pickDownloadDir();
+    const tmpFile = path.join(dir, `${path.basename(exePath)}.下载中.tmp`);
+
+    updateProgress('download', `开始下载 v${info.version}…`);
+    await downloadUpdateFile(info.url, tmpFile, (received, total) => {
+      const percent = total ? Math.min(100, Math.round((received * 100) / total)) : 0;
+      sendToUI('update-progress', {
+        stage: 'download', message: `正在下载 v${info.version}… ${percent}%`,
+        received, total, percent,
+      });
+    });
+
+    updateProgress('verify', '校验安装包完整性…');
+    if (info.sha256) {
+      const hash = crypto.createHash('sha256').update(fs.readFileSync(tmpFile)).digest('hex');
+      if (hash !== String(info.sha256).toLowerCase()) {
+        try { fs.unlinkSync(tmpFile); } catch (_) { /* 忽略 */ }
+        updateProgress('error', '安装包校验失败，已取消本次更新（旧版本未受影响）');
+        updateBusy = false;
+        return false;
+      }
+    }
+
+    // 快捷方式策略：软件已放在桌面 → 不用任何后续步骤；
+    // 放在别处 → 帮用户在桌面建一个快捷方式，更新后直接能找到
+    let shortcutPath = null;
+    try {
+      const desktop = path.resolve(app.getPath('desktop'));
+      const onDesktop = path.resolve(exeDir).toLowerCase() === desktop.toLowerCase();
+      if (!onDesktop) shortcutPath = path.join(desktop, '抖音续火助手.lnk');
+    } catch (_) { /* 拿不到桌面路径就跳过 */ }
+
+    const script = Buffer.from(buildSwapScript(exePath, tmpFile, shortcutPath), 'utf16le').toString('base64');
+    spawn('powershell.exe',
+      ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', script],
+      { detached: true, stdio: 'ignore', windowsHide: true }).unref();
+
+    updateProgress('install', '下载完成，正在替换程序文件，稍后自动重启…');
+    updateLog('INFO', `v${info.version} 已下载并开始替换（${reason}）`);
     sendToUI('update-applied', { version: info.version, reason });
     clearPending();
+    // 给渲染层一点时间展示「正在替换」，随后退出；2 秒兜底强制退出
+    setTimeout(() => { try { app.quit(); } catch (_) { /* 忽略 */ } }, 400);
+    setTimeout(() => { try { app.exit(0); } catch (_) { /* 忽略 */ } }, 2500);
     return true;
-  } catch (_) {
-    updateLog('WARNING', '打开下载页失败，请手动访问 Release 页面');
+  } catch (e) {
+    updateProgress('error', `更新失败：${(e && e.message) || '未知错误'}（旧版本未受影响，可稍后重试）`);
+    updateBusy = false;
     return false;
   }
 }
@@ -568,6 +731,7 @@ async function runUpdateCheck() {
       local: localVersion,
       changelog: r.latest.changelog || '',
       url: (r.latest.windows && r.latest.windows.url) || '',
+      sha256: (r.latest.windows && r.latest.windows.sha256) || '',
       source: r.source,
     };
     if (!info.url) {
@@ -1010,6 +1174,7 @@ if (!gotLock) {
         local: localVersion,
         changelog: r.latest.changelog || '',
         url: (r.latest.windows && r.latest.windows.url) || '',
+        sha256: (r.latest.windows && r.latest.windows.sha256) || '',
         source: r.source,
       };
       if (r.isNewer && info.url) rememberPending(info);
@@ -1020,7 +1185,12 @@ if (!gotLock) {
   });
 
   ipcMain.handle('update-action', async (_e, action) => {
-    if (action === 'now') return { ok: await applyUpdate('用户选择现在更新') };
+    if (action === 'now') {
+      if (!pendingUpdate || !pendingUpdate.url) return { ok: false, reason: 'no-pending' };
+      // 应用内下载异步进行，进度经 'update-progress' 事件推给渲染层
+      applyUpdate('用户选择现在更新');
+      return { ok: true, started: true };
+    }
     if (action === 'later') return { ok: scheduleDeferredUpdate() };
     if (action === 'cancel') return { ok: true };
     return { ok: false };

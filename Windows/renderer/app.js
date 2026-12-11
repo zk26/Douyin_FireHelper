@@ -52,6 +52,10 @@ const els = {
   updateTitle: $('updateTitle'),
   updateSub: $('updateSub'),
   updateChangelog: $('updateChangelog'),
+  updateProgress: $('updateProgress'),
+  updateProgressBar: $('updateProgressBar'),
+  updateProgressText: $('updateProgressText'),
+  updateChoices: $('updateChoices'),
   updateNow: $('updateNow'),
   updateLater: $('updateLater'),
   updateCancel: $('updateCancel'),
@@ -1020,10 +1024,54 @@ function showUpdateModal(info) {
     d.textContent = line;
     return d;
   }));
+  // 重置进度区：显示按钮、隐藏进度条
+  els.updateProgress.hidden = true;
+  els.updateProgressBar.style.width = '0';
+  els.updateProgressText.classList.remove('error');
+  els.updateChoices.hidden = false;
+  els.updateLater.hidden = false;
+  els.updateNow.textContent = '现在更新';
   els.updateModal.hidden = false;
   gsap.fromTo(els.updateModal, { autoAlpha: 0 }, { autoAlpha: 1, duration: 0.2, ease: 'power2.out' });
   gsap.fromTo(els.updateModal.querySelector('.modal'), { y: 16, scale: 0.97 }, { y: 0, scale: 1, duration: 0.3, ease: 'back.out(1.4)' });
   setTimeout(() => els.updateNow.focus(), 60);
+}
+
+/** 「现在更新」后进入应用内更新态：隐藏按钮，展示进度条 */
+function enterUpdateProgressUI() {
+  els.updateChangelog.hidden = true;
+  els.updateChoices.hidden = true;
+  els.updateProgress.hidden = false;
+  els.updateProgressBar.style.width = '0';
+  els.updateProgressText.classList.remove('error');
+  els.updateProgressText.textContent = '准备下载…';
+}
+
+function applyUpdateProgress(p) {
+  if (!p || !p.stage) return;
+  if (els.updateProgress.hidden) enterUpdateProgressUI();
+  if (p.stage === 'download') {
+    els.updateProgressBar.style.width = `${Math.max(2, Math.min(100, p.percent || 0))}%`;
+    els.updateProgressText.classList.remove('error');
+    els.updateProgressText.textContent = p.message || '正在下载…';
+  } else if (p.stage === 'verify') {
+    els.updateProgressBar.style.width = '100%';
+    els.updateProgressText.classList.remove('error');
+    els.updateProgressText.textContent = p.message || '校验安装包完整性…';
+  } else if (p.stage === 'install') {
+    els.updateProgressBar.style.width = '100%';
+    els.updateProgressText.classList.remove('error');
+    els.updateProgressText.textContent = p.message || '正在替换程序文件，稍后自动重启…';
+  } else if (p.stage === 'error') {
+    els.updateProgressText.classList.add('error');
+    els.updateProgressText.textContent = p.message || '更新失败';
+    // 失败后允许关闭弹窗，旧版本不受影响
+    els.updateChoices.hidden = false;
+    els.updateLater.hidden = true;
+    els.updateNow.textContent = '重试更新';
+    els.updateProgress.hidden = true;
+    els.updateChangelog.hidden = false;
+  }
 }
 
 function hideUpdateModal() {
@@ -1123,8 +1171,12 @@ function onEvent(event) {
     case 'update-available':
       showUpdateModal(data);
       break;
+    case 'update-progress':
+      applyUpdateProgress(data);
+      break;
     case 'update-applied':
-      toast(data && data.version ? `已打开 v${data.version} 下载页` : '已打开下载页', 'success');
+      // 程序即将退出并由新版本接管，仅保留状态展示
+      applyUpdateProgress({ stage: 'install', message: '更新完成，正在重启…' });
       break;
     case 'ready': {
       const cfg = normalizeConfig(data && data.config);
@@ -1327,9 +1379,14 @@ function bindButtons() {
     if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); handleVersionClick(); }
   });
   els.updateNow.addEventListener('click', async () => {
+    // 应用内直更：不关弹窗，进入进度态；结果经 'update-progress' 事件推送
     const r = await window.api.updateAction('now');
-    hideUpdateModal();
-    toast(r && r.ok ? '已打开下载页，下载后替换当前 exe 即可' : '打开下载页失败，请手动访问 Release 页面', r && r.ok ? 'success' : 'error');
+    if (r && r.started) {
+      enterUpdateProgressUI();
+    } else {
+      toast('没有待处理的更新，请先点击检查更新', 'error');
+      hideUpdateModal();
+    }
   });
   els.updateLater.addEventListener('click', async () => {
     await window.api.updateAction('later');

@@ -219,7 +219,7 @@
               <img class="about-logo" src="assets/logo.png" alt="">
               <div class="about-hero-text">
                 <h2>抖音续火助手</h2>
-                <p class="version" id="aboutVersion">版本 5.3.10 · Windows 便携版</p>
+                <p class="version" id="aboutVersion">版本 5.3.11 · Windows 便携版</p>
                 <div class="about-features">
                   <span>本地常驻</span><span>定时发送</span><span>自动获取好友</span><span>加密存储</span>
                 </div>
@@ -296,7 +296,11 @@
       <h3 id="updateTitle">发现新版本</h3>
       <p id="updateSub">当前版本 v5.2.20</p>
       <div class="update-changelog" id="updateChangelog"></div>
-      <div class="choice-list">
+      <div class="update-progress" id="updateProgress" hidden>
+        <div class="update-progress-bar"><i id="updateProgressBar"></i></div>
+        <p class="update-progress-text" id="updateProgressText">准备下载…</p>
+      </div>
+      <div class="choice-list" id="updateChoices">
         <button class="choice ghost" id="updateCancel">取消</button>
         <button class="choice" id="updateLater">休息时更新</button>
         <button class="choice primary" id="updateNow">现在更新</button>

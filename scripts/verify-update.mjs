@@ -286,9 +286,10 @@ check(10, 'README 含冻结隐私句，Raw 安装链接均指向真实文件', (
 });
 
 // ------------------------------------------------------------
-// 11. 无 REQUEST_INSTALL_PACKAGES、不覆盖自身可执行文件
+// 11. 无 REQUEST_INSTALL_PACKAGES、不直接写运行中的 exe
+// （自更新只允许写「<exe名>.下载中.tmp」临时文件，替换由进程退出后的 PowerShell 助手完成）
 // ------------------------------------------------------------
-check(11, '无 REQUEST_INSTALL_PACKAGES，无覆盖自身文件的操作', () => {
+check(11, '无 REQUEST_INSTALL_PACKAGES；不直接写运行中的 exe（替换由退出后的助手完成）', () => {
   if (fs.existsSync(P.manifest)) {
     const mf = read(P.manifest);
     if (/REQUEST_INSTALL_PACKAGES/.test(mf)) throw new Error('AndroidManifest 含 REQUEST_INSTALL_PACKAGES');
@@ -307,6 +308,10 @@ check(11, '无 REQUEST_INSTALL_PACKAGES，无覆盖自身文件的操作', () =>
       if (re.test(read(f))) throw new Error(`${path.relative(ROOT, f)} 命中 ${re}`);
     }
   }
+  // 应用内直更必须校验 sha256，且替换走独立助手（EncodedCommand）
+  const mainjs = read(path.join(ROOT, 'Windows', 'main.js'));
+  if (!/createHash\('sha256'\)/.test(mainjs)) throw new Error('应用内更新缺少 sha256 校验');
+  if (!/-EncodedCommand/.test(mainjs)) throw new Error('应用内更新缺少独立替换助手');
   return '合规';
 });
 

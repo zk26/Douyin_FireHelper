@@ -1,6 +1,6 @@
 {
-  "version": "5.3.10",
-  "changelog": "- 版本号刷新发布：功能与 v5.3.9 一致，无功能性改动\n- Windows 便携版产物固定命名为「抖音续火助手.exe」（无版本号），线上资产对应 `DouyinFireHelper.exe`",
+  "version": "5.3.11",
+  "changelog": "- Windows 端更新改为应用内直更：点「现在更新」不再打开浏览器，弹窗内直接显示下载进度\n- 安装包优先下载到本软件所在目录，sha256 校验通过后自动替换程序文件并重启\n- 软件不在桌面目录时，更新完成后自动在桌面创建「抖音续火助手」快捷方式\n- 下载失败或校验失败时旧版本不受影响，弹窗内提示后可重试",
   "userscript": {
     "meta": "https://gcore.jsdelivr.net/gh/zk26/Douyin_FireHelper@main/update/DouyinFireHelper.meta.js",
     "install": "https://gcore.jsdelivr.net/gh/zk26/Douyin_FireHelper@main/DouyinFireHelper.user.js"
@@ -10,7 +10,7 @@
     "sha256": ""
   },
   "windows": {
-    "url": "https://github.com/zk26/Douyin_FireHelper/releases/download/v5.3.10/DouyinFireHelper.exe",
-    "sha256": "31a1b2e6a5dcbc7f56db191f490a81c26e4cb006cae0363f933e2364c8866b53"
+    "url": "https://github.com/zk26/Douyin_FireHelper/releases/download/v5.3.11/DouyinFireHelper.exe",
+    "sha256": "850d9fe4c1b69d7d6d5feae303572b7748c22c9272a51f6be1dfcbac088a5f3e"
   }
 }

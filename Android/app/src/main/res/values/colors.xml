@@ -19,12 +19,21 @@
     <color name="dfh_blob_3">#FFC9DC</color>
     <color name="dfh_blob_3_fade">#00FFC9DC</color>
 
-    <!-- 玻璃面板（唯一厚度） -->
-    <color name="dfh_glass">#96FFFFFF</color>
-    <color name="dfh_glass_stroke">#8CFFFFFF</color>
+    <!-- 玻璃面板：透明体色 + 顶部镜面高光 + 内侧折射描边 -->
+    <color name="dfh_glass">#66FFFFFF</color>
+    <color name="dfh_glass_top">#B3FFFFFF</color>
+    <color name="dfh_glass_center">#59FFFFFF</color>
+    <color name="dfh_glass_bottom">#80FFFFFF</color>
+    <color name="dfh_glass_sheen">#59FFFFFF</color>
+    <color name="dfh_glass_sheen_fade">#00FFFFFF</color>
+    <color name="dfh_glass_stroke">#B3FFFFFF</color>
+    <color name="dfh_glass_inner">#40FFFFFF</color>
     <color name="dfh_glass_inset">#59FFFFFF</color>
     <color name="dfh_glass_chip">#7AFFFFFF</color>
-    <color name="dfh_glass_button">#F0FFFFFF</color>
+    <color name="dfh_glass_button">#E0FFFFFF</color>
+    <color name="dfh_nav_selected_top">#E0DCD8FF</color>
+    <color name="dfh_nav_selected_bottom">#99C9C3FF</color>
+    <color name="dfh_nav_refraction">#33A9E6F5</color>
 
     <color name="dfh_primary">#6C5CE7</color>
     <color name="dfh_primary_dark">#5347D6</color>

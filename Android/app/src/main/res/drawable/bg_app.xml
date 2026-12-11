@@ -63,4 +63,22 @@
                 android:endColor="@color/dfh_blob_3_fade" />
         </shape>
     </item>
+
+    <!-- 右下 · 青色光斑，让悬浮底栏下方始终有颜色可透射 -->
+    <item
+        android:width="340dp"
+        android:height="260dp"
+        android:gravity="bottom|end"
+        android:end="-100dp"
+        android:bottom="-80dp">
+        <shape android:shape="oval">
+            <gradient
+                android:type="radial"
+                android:centerX="0.5"
+                android:centerY="0.5"
+                android:gradientRadius="170dp"
+                android:startColor="@color/dfh_blob_2"
+                android:endColor="@color/dfh_blob_2_fade" />
+        </shape>
+    </item>
 </layer-list>

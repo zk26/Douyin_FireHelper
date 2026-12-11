@@ -14,11 +14,20 @@
     <color name="dfh_blob_3">#8E2F5B</color>
     <color name="dfh_blob_3_fade">#008E2F5B</color>
 
-    <color name="dfh_glass">#A61A1A32</color>
-    <color name="dfh_glass_stroke">#2EFFFFFF</color>
+    <color name="dfh_glass">#731F1F3A</color>
+    <color name="dfh_glass_top">#992A2A48</color>
+    <color name="dfh_glass_center">#591B1B34</color>
+    <color name="dfh_glass_bottom">#80232340</color>
+    <color name="dfh_glass_sheen">#26FFFFFF</color>
+    <color name="dfh_glass_sheen_fade">#00FFFFFF</color>
+    <color name="dfh_glass_stroke">#4DFFFFFF</color>
+    <color name="dfh_glass_inner">#2EFFFFFF</color>
     <color name="dfh_glass_inset">#1FFFFFFF</color>
     <color name="dfh_glass_chip">#24FFFFFF</color>
-    <color name="dfh_glass_button">#33FFFFFF</color>
+    <color name="dfh_glass_button">#40FFFFFF</color>
+    <color name="dfh_nav_selected_top">#D9544A96</color>
+    <color name="dfh_nav_selected_bottom">#80423A78</color>
+    <color name="dfh_nav_refraction">#269A91FF</color>
 
     <color name="dfh_primary">#9A91FF</color>
     <color name="dfh_primary_dark">#6C5CE7</color>

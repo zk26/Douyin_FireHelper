@@ -1013,8 +1013,9 @@
         </FrameLayout>
     </LinearLayout>
 
-    <!-- ===================== 底部导航（悬浮玻璃胶囊） ===================== -->
-    <LinearLayout
+    <!-- ===================== 底部导航（悬浮玻璃胶囊 + 滑动选中层） ===================== -->
+    <FrameLayout
+        android:id="@+id/nav_bar"
         android:layout_width="match_parent"
         android:layout_height="62dp"
         android:layout_gravity="bottom"
@@ -1023,13 +1024,24 @@
         android:layout_marginBottom="10dp"
         android:background="@drawable/bg_nav_bar"
         android:elevation="12dp"
-        android:orientation="horizontal"
         android:padding="5dp">
+
+        <View
+            android:id="@+id/nav_selection"
+            android:layout_width="1dp"
+            android:layout_height="match_parent"
+            android:background="@drawable/bg_nav_item"
+            android:elevation="1dp" />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:elevation="2dp"
+            android:orientation="horizontal">
 
             <LinearLayout
                 android:id="@+id/nav_overview"
-                style="@style/DfhNavItem"
-                android:background="@drawable/bg_nav_item">
+                style="@style/DfhNavItem">
 
                 <ImageView
                     android:id="@+id/nav_icon_overview"
@@ -1093,5 +1105,6 @@
                     style="@style/DfhNavLabel"
                     android:text="关于" />
             </LinearLayout>
-    </LinearLayout>
+        </LinearLayout>
+    </FrameLayout>
 </FrameLayout>

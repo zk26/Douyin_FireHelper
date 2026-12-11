@@ -1,6 +1,7 @@
 package top.ikee002.douyinfirehelper
 
 import android.Manifest
+import android.animation.ValueAnimator
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Typeface
@@ -13,7 +14,9 @@ import android.text.Spannable
 import android.text.SpannableStringBuilder
 import android.text.style.ForegroundColorSpan
 import android.view.View
+import android.view.animation.PathInterpolator
 import android.widget.EditText
+import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ProgressBar
@@ -52,6 +55,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var navConfig: LinearLayout
     private lateinit var navLog: LinearLayout
     private lateinit var navAbout: LinearLayout
+    private lateinit var navBar: FrameLayout
+    private lateinit var navSelection: View
     private lateinit var pageOverview: View
     private lateinit var pageConfig: View
     private lateinit var pageLog: View
@@ -84,6 +89,8 @@ class MainActivity : AppCompatActivity() {
     private var userStoppedEngine = false
     private var pendingFetchUsers = false
     private var downloadingUpdate = false
+    private var navIndicatorAnimator: ValueAnimator? = null
+    private val fluidInterpolator = PathInterpolator(0.2f, 0f, 0f, 1f)
 
     private data class LogLine(val level: String, val time: String, val msg: String)
 
@@ -131,6 +138,7 @@ class MainActivity : AppCompatActivity() {
         bindViews()
         applyWindowInsets()
         setupActions()
+        setupNavMotion()
         fillConfigFromEngine()
         updateThemeIcon()
 
@@ -177,6 +185,8 @@ class MainActivity : AppCompatActivity() {
         navConfig = findViewById(R.id.nav_config)
         navLog = findViewById(R.id.nav_log)
         navAbout = findViewById(R.id.nav_about)
+        navBar = findViewById(R.id.nav_bar)
+        navSelection = findViewById(R.id.nav_selection)
         pageOverview = findViewById(R.id.page_overview)
         pageConfig = findViewById(R.id.page_config)
         pageLog = findViewById(R.id.page_log)
@@ -500,35 +510,122 @@ class MainActivity : AppCompatActivity() {
     }
 
     // ---------------- 底部导航切换 ----------------
+    private fun setupNavMotion() {
+        navBar.addOnLayoutChangeListener { _, left, _, right, _, oldLeft, _, oldRight, _ ->
+            if (right - left != oldRight - oldLeft) moveNavSelection(currentTab, animate = false)
+        }
+        navBar.post { moveNavSelection(currentTab, animate = false) }
+    }
+
+    /** 选中玻璃块随点击滑动，途中轻微拉伸，避免生硬的背景瞬切 */
+    private fun moveNavSelection(index: Int, animate: Boolean) {
+        val targets = arrayOf(navOverview, navConfig, navLog, navAbout)
+        val target = targets[index]
+        if (target.width == 0 || navBar.width == 0) return
+        if (navSelection.width != target.width) {
+            navSelection.layoutParams.width = target.width
+            navSelection.requestLayout()
+        }
+        navSelection.pivotX = target.width / 2f
+        navSelection.pivotY = target.height / 2f
+        val targetX = target.left.toFloat()
+        navIndicatorAnimator?.cancel()
+        if (!animate) {
+            navSelection.translationX = targetX
+            navSelection.scaleX = 1f
+            navSelection.scaleY = 1f
+            return
+        }
+        val startX = navSelection.translationX
+        navIndicatorAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = 340
+            interpolator = fluidInterpolator
+            addUpdateListener { animator ->
+                val progress = animator.animatedValue as Float
+                navSelection.translationX = startX + (targetX - startX) * progress
+                val liquid = kotlin.math.sin(progress * Math.PI).toFloat()
+                navSelection.scaleX = 1f + 0.045f * liquid
+                navSelection.scaleY = 1f - 0.035f * liquid
+            }
+            start()
+        }
+    }
+
     private fun selectTab(index: Int, animate: Boolean = true) {
+        val previous = currentTab
+        if (index == previous && animate) return
         currentTab = index
         val pages = arrayOf(pageOverview, pageConfig, pageLog, pageAbout)
         val navs = arrayOf(navOverview, navConfig, navLog, navAbout)
         val iconIds = intArrayOf(R.id.nav_icon_overview, R.id.nav_icon_config, R.id.nav_icon_log, R.id.nav_icon_about)
         val labelIds = intArrayOf(R.id.nav_label_overview, R.id.nav_label_config, R.id.nav_label_log, R.id.nav_label_about)
+        val dy = resources.displayMetrics.density
 
-        pages.forEachIndexed { i, view ->
-            if (i == index) {
-                view.visibility = View.VISIBLE
-                if (animate) {
-                    view.alpha = 0f
-                    view.translationY = 10f * resources.displayMetrics.density
-                    view.animate().alpha(1f).translationY(0f).setDuration(180).start()
+        if (animate) {
+            val direction = if (index > previous) 1f else -1f
+            pages.forEachIndexed { i, view ->
+                view.animate().cancel()
+                if (i != previous && i != index) {
+                    view.visibility = View.GONE
+                    view.alpha = 1f
+                    view.translationX = 0f
+                    view.translationY = 0f
                 }
-            } else {
-                view.visibility = View.GONE
+            }
+            val oldPage = pages[previous]
+            oldPage.visibility = View.VISIBLE
+            oldPage.animate()
+                .alpha(0f)
+                .translationX(-direction * 16 * dy)
+                .setDuration(150)
+                .setInterpolator(fluidInterpolator)
+                .withEndAction {
+                    if (currentTab != previous) oldPage.visibility = View.GONE
+                    oldPage.alpha = 1f
+                    oldPage.translationX = 0f
+                }
+                .start()
+
+            val newPage = pages[index]
+            newPage.visibility = View.VISIBLE
+            newPage.alpha = 0f
+            newPage.translationX = direction * 28 * dy
+            newPage.translationY = 0f
+            newPage.animate()
+                .alpha(1f)
+                .translationX(0f)
+                .setStartDelay(35)
+                .setDuration(290)
+                .setInterpolator(fluidInterpolator)
+                .start()
+        } else {
+            pages.forEachIndexed { i, view ->
+                view.animate().cancel()
+                view.visibility = if (i == index) View.VISIBLE else View.GONE
+                view.alpha = 1f
+                view.translationX = 0f
+                view.translationY = 0f
             }
         }
 
         navs.forEachIndexed { i, nav ->
             val selected = i == index
-            nav.setBackgroundResource(if (selected) R.drawable.bg_nav_item else R.drawable.ripple_nav)
-            nav.findViewById<ImageView>(iconIds[i])
-                .setColorFilter(color(if (selected) R.color.dfh_primary else R.color.dfh_text_mute))
+            val icon = nav.findViewById<ImageView>(iconIds[i])
+            icon.setColorFilter(color(if (selected) R.color.dfh_primary else R.color.dfh_text_mute))
+            icon.animate().cancel()
+            if (selected && animate) {
+                icon.scaleX = 0.86f
+                icon.scaleY = 0.86f
+                icon.animate().scaleX(1f).scaleY(1f).setDuration(280).setInterpolator(fluidInterpolator).start()
+            } else {
+                icon.scaleX = 1f
+                icon.scaleY = 1f
+            }
             val label = nav.findViewById<TextView>(labelIds[i])
             label.setTextColor(color(if (selected) R.color.dfh_primary else R.color.dfh_text_mute))
             label.setTypeface(null, if (selected) Typeface.BOLD else Typeface.NORMAL)
         }
+        moveNavSelection(index, animate)
     }
 
     // ---------------- 引擎 ----------------

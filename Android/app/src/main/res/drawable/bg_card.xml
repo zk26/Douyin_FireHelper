@@ -1,10 +1,34 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 液态玻璃卡（唯一厚度）：半透面板 + 1dp 高光描边 -->
-<shape xmlns:android="http://schemas.android.com/apk/res/android"
-    android:shape="rectangle">
-    <solid android:color="@color/dfh_glass" />
-    <corners android:radius="24dp" />
-    <stroke
-        android:width="1dp"
-        android:color="@color/dfh_glass_stroke" />
-</shape>
+<!-- 液态玻璃卡：透明体色 + 顶部镜面高光 + 内侧折射描边 -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item>
+        <shape android:shape="rectangle">
+            <gradient
+                android:angle="270"
+                android:startColor="@color/dfh_glass_top"
+                android:centerColor="@color/dfh_glass_center"
+                android:endColor="@color/dfh_glass_bottom" />
+            <corners android:radius="24dp" />
+            <stroke
+                android:width="1dp"
+                android:color="@color/dfh_glass_stroke" />
+        </shape>
+    </item>
+    <item
+        android:top="1dp"
+        android:right="1dp"
+        android:bottom="1dp"
+        android:left="1dp">
+        <shape android:shape="rectangle">
+            <gradient
+                android:angle="270"
+                android:startColor="@color/dfh_glass_sheen"
+                android:centerColor="@color/dfh_glass_sheen_fade"
+                android:endColor="@color/dfh_glass_sheen_fade" />
+            <corners android:radius="23dp" />
+            <stroke
+                android:width="1dp"
+                android:color="@color/dfh_glass_inner" />
+        </shape>
+    </item>
+</layer-list>

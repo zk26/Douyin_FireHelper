@@ -132,7 +132,7 @@
 
   // 版本号由 scripts/build-version.mjs 注入；未注入时不暴露 GM_info，
   // 脚本会退回「暂时无法检查」，不会拿占位符当版本号
-  var SCRIPT_VERSION = '5.3.15';
+  var SCRIPT_VERSION = '5.3.16';
   if (/^\d+\.\d+\.\d+$/.test(SCRIPT_VERSION)) {
     window.GM_info = { script: { version: SCRIPT_VERSION } };
   }

@@ -1066,6 +1066,7 @@ function showUpdateModal(info) {
   }));
   // 重置进度区：显示按钮、隐藏进度条
   els.updateProgress.hidden = true;
+  els.updateProgressBar.classList.remove('indeterminate');
   els.updateProgressBar.style.width = '0';
   els.updateProgressText.classList.remove('error');
   els.updateChoices.hidden = false;
@@ -1082,6 +1083,7 @@ function enterUpdateProgressUI() {
   els.updateChangelog.hidden = true;
   els.updateChoices.hidden = true;
   els.updateProgress.hidden = false;
+  els.updateProgressBar.classList.remove('indeterminate');
   els.updateProgressBar.style.width = '0';
   els.updateProgressText.classList.remove('error');
   els.updateProgressText.textContent = '准备下载…';
@@ -1090,19 +1092,29 @@ function enterUpdateProgressUI() {
 function applyUpdateProgress(p) {
   if (!p || !p.stage) return;
   if (els.updateProgress.hidden) enterUpdateProgressUI();
-  if (p.stage === 'download') {
+  if (p.stage === 'probe') {
+    // 测速阶段没有进度可量化，用流动动画占位
+    els.updateProgressBar.classList.add('indeterminate');
+    els.updateProgressBar.style.width = '100%';
+    els.updateProgressText.classList.remove('error');
+    els.updateProgressText.textContent = p.message || '正在选择最快下载节点…';
+  } else if (p.stage === 'download') {
+    els.updateProgressBar.classList.remove('indeterminate');
     els.updateProgressBar.style.width = `${Math.max(2, Math.min(100, p.percent || 0))}%`;
     els.updateProgressText.classList.remove('error');
     els.updateProgressText.textContent = p.message || '正在下载…';
   } else if (p.stage === 'verify') {
+    els.updateProgressBar.classList.remove('indeterminate');
     els.updateProgressBar.style.width = '100%';
     els.updateProgressText.classList.remove('error');
     els.updateProgressText.textContent = p.message || '校验安装包完整性…';
   } else if (p.stage === 'install') {
+    els.updateProgressBar.classList.remove('indeterminate');
     els.updateProgressBar.style.width = '100%';
     els.updateProgressText.classList.remove('error');
     els.updateProgressText.textContent = p.message || '正在替换程序文件，稍后自动重启…';
   } else if (p.stage === 'error') {
+    els.updateProgressBar.classList.remove('indeterminate');
     els.updateProgressText.classList.add('error');
     els.updateProgressText.textContent = p.message || '更新失败';
     // 失败后允许关闭弹窗，旧版本不受影响
@@ -1223,6 +1235,11 @@ function onEvent(event) {
     case 'update-applied':
       // 程序即将退出并由新版本接管，仅保留状态展示
       applyUpdateProgress({ stage: 'install', message: '更新完成，正在重启…' });
+      break;
+    case 'upgrade-done':
+      // 自更新重启成功后的完成提示（便携版直接顶替原路径，无需任何后续操作）
+      pendingUpdateInfo = null;
+      toast(`已成功升级到 v${data && data.version ? data.version : ''}`, 'success');
       break;
     case 'ready': {
       const cfg = normalizeConfig(data && data.config);

@@ -426,7 +426,7 @@ function createUIWindow() {
     height: 760,
     minWidth: 760,
     minHeight: 600,
-    title: '抖音续火助手 v5.3.24',
+    title: '抖音续火助手 v5.3.25',
     icon: APP_ICON || undefined,
     backgroundColor: nativeTheme.shouldUseDarkColors ? '#0d0d1a' : '#f5f6fa',
     autoHideMenuBar: true,
@@ -459,7 +459,7 @@ function createUIWindow() {
 
 function createTray() {
   tray = new Tray(TRAY_ICON);
-  tray.setToolTip('抖音续火助手 v5.3.24');
+  tray.setToolTip('抖音续火助手 v5.3.25');
   const menu = Menu.buildFromTemplate([
     { label: '打开主界面', click: () => { if (!uiWin || uiWin.isDestroyed()) createUIWindow(); else { uiWin.show(); uiWin.focus(); } } },
     { type: 'separator' },
@@ -608,83 +608,108 @@ function buildMirrorUrls(url) {
 }
 
 /**
- * 多线路并发竞速下载：每条线路独立落盘、独立 sha256 校验，
- * 第一条通过校验的线路胜出（改名成交付文件），其余线路清理丢弃。
- * onProgress(received, total) 取所有线路中的领先进度。
+ * 节点测速：对线路发 128KB Range 探测请求，测「连上并拿到 128KB」的耗时。
+ * 返回毫秒；失败/超时返回 Infinity（不影响其他线路测速）。
+ * 只拉 128KB 就断开，避免测速阶段消耗完整安装包的流量。
  */
-function raceDownloadUpdateFile(url, tmpFile, sha256, onProgress) {
-  const routes = buildMirrorUrls(url);
-  return new Promise((resolve, reject) => {
+function probeNodeSpeed(url, depth = 0) {
+  return new Promise((resolve) => {
     let settled = false;
-    let winner = -1;
-    let failures = 0;
-    const progressMap = new Array(routes.length).fill(null);
-    // 整体超时兜底：防止个别线路挂起导致进度条永久卡死
-    const overallTimer = setTimeout(() => settle(new Error('下载超时，请检查网络后重试')), 10 * 60 * 1000);
-
-    const routeDest = i => `${tmpFile}.route${i}`;
-    const cleanupRoute = i => { try { fs.unlinkSync(routeDest(i)); } catch (_) { /* 忽略 */ } };
-    const settle = (err) => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(overallTimer);
-      routes.forEach((_, i) => { if (i !== winner) cleanupRoute(i); });
-      if (err) reject(err); else resolve(tmpFile);
-    };
-    const report = () => {
-      if (winner !== -1) return;
-      const best = progressMap
-        .filter(Boolean)
-        .map(p => ({ p, r: p.total ? p.received / p.total : 0 }))
-        .sort((a, b) => b.r - a.r)[0];
-      if (best) { try { onProgress(best.p.received, best.p.total); } catch (_) { /* 忽略 */ } }
-    };
-    const maybeFail = () => {
-      if (settled || winner !== -1) return;
-      if (failures >= routes.length) {
-        const firstErr = results.find(Boolean);
-        settle(firstErr || new Error('所有下载线路均失败，请检查网络'));
-      }
-    };
-    const results = new Array(routes.length).fill(null);
-
-    routes.forEach((u, i) => {
-      downloadUpdateFile(u, routeDest(i), (received, total) => {
-        progressMap[i] = { received, total };
-        report();
-      }).then((dest) => {
-        if (settled) { cleanupRoute(i); return; }
-        if (sha256) {
-          try {
-            const hash = crypto.createHash('sha256').update(fs.readFileSync(dest)).digest('hex');
-            if (hash !== String(sha256).toLowerCase()) {
-              cleanupRoute(i);
-              results[i] = new Error('安装包校验失败（sha256 不匹配）');
-              failures++;
-              return maybeFail();
-            }
-          } catch (e) {
-            cleanupRoute(i);
-            results[i] = e;
-            failures++;
-            return maybeFail();
+    const startedAt = Date.now();
+    const finish = (ms) => { if (!settled) { settled = true; resolve(ms); } };
+    if (depth > 5) return finish(Infinity);
+    let req;
+    try {
+      req = https.get(url, {
+        headers: {
+          'Cache-Control': 'no-cache',
+          'User-Agent': 'douyin-fire-helper',
+          Range: 'bytes=0-131071',
+        },
+        timeout: 6000,
+      }, (res) => {
+        if ([301, 302, 303, 307, 308].includes(res.statusCode) && res.headers.location) {
+          res.resume();
+          probeNodeSpeed(new URL(res.headers.location, url).href, depth + 1).then(finish);
+          return;
+        }
+        if (res.statusCode !== 200 && res.statusCode !== 206) {
+          res.resume();
+          return finish(Infinity);
+        }
+        let received = 0;
+        res.on('data', (c) => {
+          received += c.length;
+          if (received >= 131072) {
+            try { req.destroy(); } catch (_) { /* 忽略 */ }
+            finish(Date.now() - startedAt);
           }
-        }
-        if (winner === -1) {
-          winner = i;
-          try { fs.renameSync(dest, tmpFile); } catch (_) { /* 同目录 rename 失败则直接用原文件 */ }
-          settle(null);
-        } else {
-          cleanupRoute(i);
-        }
-      }).catch((e) => {
-        cleanupRoute(i);
-        results[i] = e;
-        failures++;
-        maybeFail();
+        });
+        res.on('end', () => finish(Date.now() - startedAt));
+        res.on('error', () => finish(Infinity));
       });
-    });
+      req.on('timeout', () => { try { req.destroy(new Error('测速超时')); } catch (_) { /* 忽略 */ } });
+      req.on('error', () => finish(Infinity));
+    } catch (_) {
+      finish(Infinity);
+    }
   });
+}
+
+/**
+ * 便携版更新流程（先选节点、再下载、完成后替换重启）：
+ *   1) probe 阶段：并发测速所有线路（128KB 探测），按耗时排序；
+ *   2) 从最快的线路开始单线完整下载（不占三倍带宽），失败自动切下一条；
+ *   3) sha256 整包校验；
+ *   4) 独立 PowerShell 助手等本进程退出后替换 exe 并重启（旧 exe 先改名 .old
+ *      兜底回滚，替换成功后删除）；软件不在桌面时顺带建桌面快捷方式。
+ */
+async function downloadWithBestNode(url, tmpFile, sha256, onProgress) {
+  const routes = buildMirrorUrls(url);
+
+  updateProgress('probe', '正在选择最快下载节点…');
+  const speeds = await Promise.all(routes.map(u => probeNodeSpeed(u)));
+  const probeReport = routes
+    .map((u, i) => `线路${i + 1} ${speeds[i] === Infinity ? '不可用' : speeds[i] + 'ms'}`)
+    .join('，');
+  // 全部测速失败（如镜像不支持 Range）：按原顺序逐条兜底尝试
+  let order = speeds
+    .map((ms, i) => ({ ms, i }))
+    .filter(x => x.ms !== Infinity)
+    .sort((a, b) => a.ms - b.ms)
+    .map(x => x.i);
+  const allProbed = order.length > 0;
+  if (!allProbed) order = routes.map((_, i) => i);
+  updateLog('INFO', `节点测速: ${probeReport}，${allProbed ? `选用线路 ${order[0] + 1}` : '测速不可用，按默认顺序尝试'}`);
+
+  // 按测速结果依次单线下载，失败自动切下一条线路
+  let lastErr = null;
+  for (const idx of order) {
+    try {
+      updateProgress('download', `正在从最快节点下载 v${pendingUpdate?.version || ''}… 0%`);
+      await downloadUpdateFile(routes[idx], tmpFile, (received, total) => {
+        const percent = total ? Math.min(100, Math.round((received * 100) / total)) : 0;
+        try { onProgress(received, total); } catch (_) { /* 忽略 */ }
+        void percent;
+      });
+      // 整包 sha256 校验（镜像可能被篡改/截断，校验不过则换线重下）
+      if (sha256) {
+        const hash = crypto.createHash('sha256').update(fs.readFileSync(tmpFile)).digest('hex');
+        if (hash !== String(sha256).toLowerCase()) {
+          try { fs.unlinkSync(tmpFile); } catch (_) { /* 忽略 */ }
+          lastErr = new Error('安装包校验失败（sha256 不匹配）');
+          updateLog('WARNING', `线路 ${idx + 1} 校验未通过，切换下一条线路`);
+          continue;
+        }
+      }
+      return { routeIndex: idx };
+    } catch (e) {
+      lastErr = e;
+      try { fs.unlinkSync(tmpFile); } catch (_) { /* 忽略 */ }
+      updateLog('WARNING', `线路 ${idx + 1} 下载失败：${(e && e.message) || e}，切换下一条线路`);
+    }
+  }
+  throw lastErr || new Error('所有下载线路均失败，请检查网络');
 }
 
 /** PowerShell 单引号字符串转义 */
@@ -734,9 +759,10 @@ function buildSwapScript(exePath, tmpFile, shortcutPath) {
 
 /**
  * 真正执行更新（应用内直更，不再打开浏览器）：
- *   下载到软件所在目录 → sha256 校验 → 独立 PowerShell 助手等本进程退出后
- *   替换 exe 并重启；软件不在桌面时顺带在桌面创建快捷方式。
- * 桌面已放置本软件的用户无需任何后续步骤。
+ *   节点测速选最快线路 → 单线下载 → sha256 校验 → 独立 PowerShell 助手
+ *   等本进程退出后替换 exe 并重启；软件不在桌面时顺带在桌面创建快捷方式。
+ * 便携版处理：新 exe 直接顶替旧 exe 原路径（.old 仅作回滚兜底，成功后即删），
+ * 重启后由启动逻辑识别 pendingUpdateVersion 弹「已升级」提示。
  */
 async function applyUpdate(reason) {
   const info = pendingUpdate;
@@ -751,8 +777,8 @@ async function applyUpdate(reason) {
     const dir = pickDownloadDir();
     const tmpFile = path.join(dir, `${path.basename(exePath)}.下载中.tmp`);
 
-    updateProgress('download', `开始下载 v${info.version}（多线路择快）…`);
-    await raceDownloadUpdateFile(info.url, tmpFile, info.sha256, (received, total) => {
+    // 下载完成（含节点选择 + 校验）后才开始替换
+    await downloadWithBestNode(info.url, tmpFile, info.sha256, (received, total) => {
       const percent = total ? Math.min(100, Math.round((received * 100) / total)) : 0;
       sendToUI('update-progress', {
         stage: 'download', message: `正在下载 v${info.version}… ${percent}%`,
@@ -770,6 +796,9 @@ async function applyUpdate(reason) {
       const onDesktop = path.resolve(exeDir).toLowerCase() === desktop.toLowerCase();
       if (!onDesktop) shortcutPath = path.join(desktop, '抖音续火助手.lnk');
     } catch (_) { /* 拿不到桌面路径就跳过 */ }
+
+    // 记录目标版本：重启后启动逻辑检测到版本一致时弹「已升级」提示
+    try { if (secureStore) secureStore.set('pendingUpdateVersion', info.version); } catch (_) { /* 忽略 */ }
 
     const script = Buffer.from(buildSwapScript(exePath, tmpFile, shortcutPath), 'utf16le').toString('base64');
     spawn('powershell.exe',
@@ -1299,6 +1328,17 @@ if (!gotLock) {
     // 上次已发现但没处理的更新（用户点了取消/休息时更新）：重启后依然能在底栏找回
     const savedPending = secureStore.get('pendingUpdate', null);
     if (savedPending && savedPending.version && savedPending.url) rememberPending(savedPending);
+    // 刚完成过自更新：应用版本已等于替换前记录的目标版本 → 弹「已升级」提示并清除标记
+    const upgradedVersion = secureStore.get('pendingUpdateVersion', '');
+    if (upgradedVersion) {
+      secureStore.set('pendingUpdateVersion', '');
+      if (upgradedVersion === app.getVersion()) {
+        updateLog('INFO', `升级完成：当前 v${upgradedVersion}`);
+        setTimeout(() => sendToUI('upgrade-done', { version: upgradedVersion }), 1800);
+      } else {
+        updateLog('WARNING', `升级标记异常：期望 v${upgradedVersion}，实际 v${app.getVersion()}（可能回滚了旧版）`);
+      }
+    }
     const savedAccount = secureStore.get('activeAccount', 'default');
     activeAccount = (accounts().find(account => account.id === savedAccount) || accounts()[0]).id;
     // 为所有已登录账号拉起引擎：各账号定时任务独立运行，同一时间点都会发送

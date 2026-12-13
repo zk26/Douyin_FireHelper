@@ -256,7 +256,7 @@
       <h3 id="closeTitle">关闭主界面</h3>
       <p>程序可以继续在后台常驻，定时发送不会中断。</p>
       <p class="modal-warning" id="closeRunningWarning" hidden>当前有任务正在发送。退出程序会终止本次任务；下次启动可以继续，但需要手动点击「立即发送」。最小化到托盘会继续运行。</p>
-      <div class="choice-list">
+      <div class="choice-list choice-row">
         <button class="choice ghost" data-close-action="cancel">取消</button>
         <button class="choice danger" data-close-action="quit">退出程序</button>
         <button class="choice primary" data-close-action="minimize">最小化程序</button>
@@ -300,7 +300,7 @@
         <div class="update-progress-bar"><i id="updateProgressBar"></i></div>
         <p class="update-progress-text" id="updateProgressText">准备下载…</p>
       </div>
-      <div class="choice-list" id="updateChoices">
+      <div class="choice-list choice-row" id="updateChoices">
         <button class="choice ghost" id="updateCancel">取消</button>
         <button class="choice" id="updateLater">休息时更新</button>
         <button class="choice primary" id="updateNow">现在更新</button>

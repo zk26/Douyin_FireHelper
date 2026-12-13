@@ -1,13 +1,13 @@
 {
   "version": "5.3.24",
-  "changelog": "- **弹窗按钮改为一行横排**：电脑端「发现新版本」弹窗（取消 / 休息时更新 / 现在更新）与「关闭主界面」弹窗（取消 / 退出程序 / 最小化程序）的三个按钮改为同一行等宽排列，窄窗口自动回退竖排",
+  "changelog": "- **弹窗按钮改为一行横排**：电脑端「发现新版本」弹窗（取消 / 休息时更新 / 现在更新）与「关闭主界面」弹窗（取消 / 退出程序 / 最小化程序）的三个按钮改为同一行等宽排列，窄窗口自动回退竖排\n- **手机端目标好友改为内联列表**：与电脑端一致，获取后直接在「目标好友」卡片中以两列展示头像 + 昵称 + 复选框，勾选即加入发送队列，顶栏实时显示已选人数；底部按钮变为「再次获取好友」，不再弹出选择弹窗",
   "userscript": {
     "meta": "https://gcore.jsdelivr.net/gh/zk26/Douyin_FireHelper@main/update/DouyinFireHelper.meta.js",
     "install": "https://gcore.jsdelivr.net/gh/zk26/Douyin_FireHelper@main/DouyinFireHelper.user.js"
   },
   "android": {
     "url": "https://github.com/zk26/Douyin_FireHelper/releases/download/v5.3.24/DouyinFireHelper.apk",
-    "sha256": "8986d4e39d5843355d8ade829c32f91742169dfb3a4a5f993e4e519da55dbf9c"
+    "sha256": "9d0830c42e443acf331c5e115a1586d7f34a7bd20b11e4d4e93e2c5afdf44fc1"
   },
   "windows": {
     "url": "https://github.com/zk26/Douyin_FireHelper/releases/download/v5.3.24/DouyinFireHelper.exe",

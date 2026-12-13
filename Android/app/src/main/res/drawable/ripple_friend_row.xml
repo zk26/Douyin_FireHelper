@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 好友勾选行：透明底 + 按压反馈，避免整块铺主色 -->
+<ripple xmlns:android="http://schemas.android.com/apk/res/android"
+    android:color="@color/dfh_ripple">
+    <item>
+        <shape android:shape="rectangle">
+            <solid android:color="@android:color/transparent" />
+            <corners android:radius="12dp" />
+        </shape>
+    </item>
+</ripple>

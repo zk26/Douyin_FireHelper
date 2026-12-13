@@ -129,10 +129,11 @@
                     android:text="目标好友" />
 
                 <TextView
+                    android:id="@+id/friend_count"
                     style="@style/DfhSectionSub"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="按顺序发送" />
+                    android:text="0 / 0 人" />
             </LinearLayout>
 
             <TextView
@@ -140,39 +141,55 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="8dp"
-                android:text="从好友列表勾选，勾选顺序就是发送顺序；也可以直接手动输入用户名" />
+                android:text="勾选即加入发送队列，发送顺序与好友列表一致" />
 
+            <!-- 旧的选择弹窗入口：保留 id 供现有绑定使用，界面改为内联列表 -->
             <TextView
                 android:id="@+id/btn_pick_friends"
-                style="@style/DfhButtonPrimary"
-                android:layout_width="match_parent"
-                android:layout_height="48dp"
-                android:layout_marginTop="12dp"
-                android:text="选择好友" />
+                android:layout_width="0dp"
+                android:layout_height="0dp"
+                android:visibility="gone" />
 
-            <EditText
-                android:id="@+id/users_input"
+            <TextView
+                android:id="@+id/friend_empty"
+                style="@style/DfhHint"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="16dp"
+                android:gravity="center"
+                android:text="还没有好友列表，点下方按钮从会话列表获取" />
+
+            <ScrollView
+                android:id="@+id/friend_scroll"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="10dp"
-                android:background="@drawable/bg_input"
-                android:gravity="top"
-                android:hint="用户名1&#10;用户名2"
-                android:importantForAutofill="no"
+                android:scrollbars="vertical"
+                android:visibility="gone">
+
+                <LinearLayout
+                    android:id="@+id/friend_grid"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:background="@drawable/bg_inset"
+                    android:orientation="vertical"
+                    android:padding="8dp" />
+            </ScrollView>
+
+            <EditText
+                android:id="@+id/users_input"
+                android:layout_width="0dp"
+                android:layout_height="0dp"
                 android:inputType="textMultiLine"
-                android:minLines="3"
-                android:padding="14dp"
-                android:textColor="@color/dfh_text"
-                android:textColorHint="@color/dfh_text_mute"
-                android:textSize="13sp" />
+                android:visibility="gone" />
 
             <TextView
                 android:id="@+id/btn_fetch_users_config"
                 style="@style/DfhButtonSecondary"
                 android:layout_width="match_parent"
                 android:layout_height="48dp"
-                android:layout_marginTop="10dp"
-                android:text="从会话列表自动获取" />
+                android:layout_marginTop="12dp"
+                android:text="获取好友" />
         </LinearLayout>
 
         <!-- ===================== 发送时间 ===================== -->

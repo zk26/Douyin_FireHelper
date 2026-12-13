@@ -85,6 +85,13 @@ class MainActivity : AppCompatActivity() {
 
     private lateinit var updateStatus: TextView
 
+    private lateinit var friendGrid: LinearLayout
+    private lateinit var friendScroll: ScrollView
+    private lateinit var friendEmpty: TextView
+    private lateinit var friendCount: TextView
+    private lateinit var btnFetchUsersConfig: TextView
+    private val gridChecks = LinkedHashMap<String, CheckBox>()
+
     // ---------------- 状态 ----------------
     private var currentTab = 0
     private var paused = false
@@ -144,6 +151,7 @@ class MainActivity : AppCompatActivity() {
         setupActions()
         setupNavMotion()
         fillConfigFromEngine()
+        renderFriendGrid()
         updateThemeIcon()
 
         showCookieMasked()
@@ -222,6 +230,12 @@ class MainActivity : AppCompatActivity() {
         logScroll = findViewById(R.id.log_scroll)
 
         updateStatus = findViewById(R.id.about_update_status)
+
+        friendGrid = findViewById(R.id.friend_grid)
+        friendScroll = findViewById(R.id.friend_scroll)
+        friendEmpty = findViewById(R.id.friend_empty)
+        friendCount = findViewById(R.id.friend_count)
+        btnFetchUsersConfig = findViewById(R.id.btn_fetch_users_config)
     }
 
     /** Android 15 起强制边到边，这里手动吃掉系统栏高度，避免内容被状态栏压住 */
@@ -272,7 +286,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         findViewById<TextView>(R.id.btn_fetch_users).setOnClickListener { fetchUsers() }
-        findViewById<TextView>(R.id.btn_fetch_users_config).setOnClickListener { fetchUsers() }
+        btnFetchUsersConfig.setOnClickListener { fetchUsers() }
         findViewById<TextView>(R.id.btn_pick_friends).setOnClickListener { showFriendPicker() }
 
         findViewById<TextView>(R.id.btn_reset_day).setOnClickListener {
@@ -690,6 +704,7 @@ class MainActivity : AppCompatActivity() {
             label.setTypeface(null, if (selected) Typeface.BOLD else Typeface.NORMAL)
         }
         moveNavSelection(index, animate)
+        if (index == 1) renderFriendGrid()
     }
 
     // ---------------- 引擎 ----------------
@@ -817,7 +832,10 @@ class MainActivity : AppCompatActivity() {
             val cfg = snap.optJSONObject("config") ?: return@query
             if (usersInput.text.isBlank()) {
                 val users = cfg.optString("targetUsernames", "")
-                if (users.isNotBlank()) usersInput.setText(users)
+                if (users.isNotBlank()) {
+                    usersInput.setText(users)
+                    renderFriendGrid()
+                }
             }
             if (timeInput.text.isBlank()) {
                 val t = cfg.optString("sendTime", "")
@@ -867,9 +885,115 @@ class MainActivity : AppCompatActivity() {
                 }
             }
             FriendStore.save(this, friends)
-            log("SUCCESS", "已获取 ${friends.size} 位好友，请在弹窗中勾选要续火的对象")
-            runOnUiThread { showFriendPicker(friends) }
+            log("SUCCESS", "已获取 ${friends.size} 位好友，可在「目标好友」卡片勾选")
+            runOnUiThread {
+                // 移除已不在列表中的旧选择，保持发送顺序与好友列表一致
+                val names = friends.map { it.name }.toSet()
+                val keep = usersInput.text.toString()
+                    .split('\n').map { it.trim() }
+                    .filter { it.isNotEmpty() && names.contains(it) }
+                usersInput.setText(keep.joinToString("\n"))
+                renderFriendGrid()
+            }
         }
+    }
+
+    // ---------------- 好友列表（内联两列） ----------------
+    /** 与电脑端一致：两列展示头像 + 复选框，勾选即写入 users_input 并同步引擎 */
+    private fun renderFriendGrid() {
+        if (!::friendGrid.isInitialized) return
+        val friends = FriendStore.load(this)
+        val selectedNow = usersInput.text.toString()
+            .split('\n').map { it.trim() }.filter { it.isNotEmpty() }.toSet()
+        val dy = resources.displayMetrics.density
+        val dp = { v: Int -> (v * dy).toInt() }
+
+        friendGrid.removeAllViews()
+        gridChecks.clear()
+        friendEmpty.visibility = if (friends.isEmpty()) View.VISIBLE else View.GONE
+        friendScroll.visibility = if (friends.isEmpty()) View.GONE else View.VISIBLE
+        btnFetchUsersConfig.text = if (friends.isEmpty()) "获取好友" else "再次获取好友"
+
+        friends.chunked(2).forEach { pair ->
+            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            pair.forEach { f -> row.addView(buildFriendCell(f, selectedNow.contains(f.name))) }
+            // 最后一行只有一个人时补位，保持两列等宽
+            if (pair.size == 1) row.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
+            friendGrid.addView(row)
+        }
+
+        updateFriendCount(friends)
+        // 长列表限制在 360dp 内滚动，避免配置页被拉得过长
+        friendScroll.post {
+            val child = friendScroll.getChildAt(0) ?: return@post
+            val maxH = (360 * dy).toInt()
+            val target = if (child.height > maxH) maxH else LinearLayout.LayoutParams.WRAP_CONTENT
+            if (friendScroll.layoutParams.height != target) {
+                friendScroll.layoutParams = friendScroll.layoutParams.apply { height = target }
+                friendScroll.requestLayout()
+            }
+        }
+    }
+
+    private fun buildFriendCell(friend: FriendStore.Friend, checked: Boolean): View {
+        val dy = resources.displayMetrics.density
+        val dp = { v: Int -> (v * dy).toInt() }
+        val cell = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = android.view.Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            setPadding(dp(4), dp(4), dp(4), dp(4))
+            setBackgroundResource(R.drawable.ripple_friend_row)
+        }
+        val cb = CheckBox(this).apply {
+            isChecked = checked
+            minimumWidth = 0
+            minimumHeight = 0
+            setPadding(0, 0, 0, 0)
+        }
+        val avatar = ImageView(this).apply {
+            val size = dp(26)
+            layoutParams = LinearLayout.LayoutParams(size, size).apply { marginStart = dp(2) }
+            setBackgroundResource(R.drawable.bg_avatar)
+            clipToOutline = true
+            setImageResource(R.drawable.ic_avatar_placeholder)
+            if (friend.avatar.isNotBlank()) loadAvatar(friend.avatar, this)
+        }
+        val name = TextView(this).apply {
+            text = friend.name
+            textSize = 13f
+            setTextColor(color(R.color.dfh_text))
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                marginStart = dp(6)
+                marginEnd = dp(2)
+            }
+        }
+        cell.setOnClickListener { cb.isChecked = !cb.isChecked }
+        cb.setOnCheckedChangeListener { _, _ -> syncSelectedFromGrid() }
+        cell.addView(cb)
+        cell.addView(avatar)
+        cell.addView(name)
+        gridChecks[friend.name] = cb
+        return cell
+    }
+
+    /** 按好友列表顺序汇总勾选结果，写回隐藏输入框并下发引擎 */
+    private fun syncSelectedFromGrid() {
+        val friends = FriendStore.load(this)
+        val ordered = friends.map { it.name }.filter { gridChecks[it]?.isChecked == true }
+        val joined = ordered.joinToString("\n")
+        usersInput.setText(joined)
+        updateFriendCount(friends)
+        if (Engine.isRunning()) {
+            Engine.command("setTargetUsers", JSONObject().put("list", joined).toString())
+        }
+    }
+
+    private fun updateFriendCount(friends: List<FriendStore.Friend>) {
+        val selected = friends.count { gridChecks[it.name]?.isChecked == true }
+        friendCount.text = "已选 $selected / ${friends.size} 人"
     }
 
     // ---------------- 好友选择弹窗 ----------------

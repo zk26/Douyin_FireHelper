@@ -1119,7 +1119,13 @@ function hideUpdateModal() {
 }
 
 async function handleVersionClick() {
-  if (pendingUpdateInfo) return showUpdateModal(pendingUpdateInfo);
+  // 已升级到同版本后，残留的更新信息直接丢弃，绝不能再弹「发现新版本」
+  if (pendingUpdateInfo) {
+    if (pendingUpdateInfo.version && pendingUpdateInfo.version !== appVersion) {
+      return showUpdateModal(pendingUpdateInfo);
+    }
+    pendingUpdateInfo = null;
+  }
   toast('正在检查更新…');
   const r = await window.api.updateCheck();
   if (!r || !r.ok) { toast('暂时无法检查更新，请稍后再试', 'error'); return; }

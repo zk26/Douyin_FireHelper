@@ -32,6 +32,8 @@ const USERJS_PATH = path.join(RES_DIR, '猴管', 'DouyinFireHelper.user.js');
 
 const { buildInjectionScript } = require(path.join(CORE_DIR, 'injector.js'));
 const { checkForUpdate, notifyBackend } = require('./update-check');
+// core 的 SemVer 比较：pendingUpdate 恢复 / 记忆时用它过滤已过期的记录
+const updateCore = require(path.join(CORE_DIR, 'update-check.js'));
 const { createStore } = require('./secure-store');
 
 // ------------------------------------------------------------------
@@ -424,7 +426,7 @@ function createUIWindow() {
     height: 760,
     minWidth: 760,
     minHeight: 600,
-    title: '抖音续火助手 v5.3.17',
+    title: '抖音续火助手 v5.3.18',
     icon: APP_ICON || undefined,
     backgroundColor: nativeTheme.shouldUseDarkColors ? '#0d0d1a' : '#f5f6fa',
     autoHideMenuBar: true,
@@ -457,7 +459,7 @@ function createUIWindow() {
 
 function createTray() {
   tray = new Tray(TRAY_ICON);
-  tray.setToolTip('抖音续火助手 v5.3.17');
+  tray.setToolTip('抖音续火助手 v5.3.18');
   const menu = Menu.buildFromTemplate([
     { label: '打开主界面', click: () => { if (!uiWin || uiWin.isDestroyed()) createUIWindow(); else { uiWin.show(); uiWin.focus(); } } },
     { type: 'separator' },
@@ -504,6 +506,14 @@ function updateLog(level, msg) {
 }
 
 function rememberPending(info) {
+  // 只记住确实比本地新的版本：本地已升级到同版本后，旧记录绝不能再弹「发现新版本」
+  if (!info || !info.version) return;
+  try {
+    if (!updateCore.isNewer(info.version, app.getVersion())) {
+      clearPending();
+      return;
+    }
+  } catch (_) { /* 比较失败按旧记录处理 */ }
   pendingUpdate = info;
   if (secureStore) secureStore.set('pendingUpdate', info);
 }
@@ -567,7 +577,16 @@ function downloadUpdateFile(url, dest, onProgress) {
             received += c.length;
             try { onProgress(received, total); } catch (_) { /* 忽略 */ }
           });
+          // 必须把响应体写入文件：只计数不写盘会让文件 0 字节且写流永不结束（进度停在 100% 卡死）
+          res.pipe(out);
           res.on('error', (e) => { try { out.destroy(); } catch (_) { /* 忽略 */ } done(e); });
+          res.on('end', () => {
+            if (total > 0 && received < total) {
+              try { out.destroy(); } catch (_) { /* 忽略 */ }
+              return done(new Error(`下载不完整（${received}/${total} 字节）`));
+            }
+            out.end();
+          });
           out.on('error', done);
           out.on('finish', () => out.close(() => done(null)));
         });
@@ -600,12 +619,15 @@ function raceDownloadUpdateFile(url, tmpFile, sha256, onProgress) {
     let winner = -1;
     let failures = 0;
     const progressMap = new Array(routes.length).fill(null);
+    // 整体超时兜底：防止个别线路挂起导致进度条永久卡死
+    const overallTimer = setTimeout(() => settle(new Error('下载超时，请检查网络后重试')), 10 * 60 * 1000);
 
     const routeDest = i => `${tmpFile}.route${i}`;
     const cleanupRoute = i => { try { fs.unlinkSync(routeDest(i)); } catch (_) { /* 忽略 */ } };
     const settle = (err) => {
       if (settled) return;
       settled = true;
+      clearTimeout(overallTimer);
       routes.forEach((_, i) => { if (i !== winner) cleanupRoute(i); });
       if (err) reject(err); else resolve(tmpFile);
     };

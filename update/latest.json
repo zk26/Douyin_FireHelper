@@ -1,16 +1,16 @@
 {
-  "version": "5.3.17",
-  "changelog": "- 手机端应用内更新弹窗重做：玻璃卡片 + 版本徽章 + 更新内容列表 + 圆角进度条；下载改为 GitHub 直链与国内镜像三线路并发竞速，先完成且校验通过的线路胜出，sha256 兜底防篡改\n- 电脑端应用内直更同步升级为三线路竞速下载（逻辑与手机端一致）\n- 好友列表新增头像：获取好友时顺带收集会话头像，列表里头像与名字同行（18~26dp 小头像），拿不到真实头像时用首字彩色徽章兜底；勾选结果按获取顺序写回，发送顺序与抖音会话列表一致\n- 手机端日志改为最新在顶部，无需下滑翻找\n- 手机端「目标好友」改为弹窗勾选：头像 + 名字列表，默认勾选当前已选好友，确认后按获取顺序写入；「获取好友」不再直接全量覆盖\n- 手机端概览页美化：状态主卡加双色可爱光斑，数字改等宽科技字体，状态点呼吸灯，卡片标题加品牌火花图标，提示卡换吉祥物\n- 手机端登录页二维码不再被切：页面内持续校正横向滚动，并把整页等比缩小适配屏宽",
+  "version": "5.3.18",
+  "changelog": "- **修复电脑端应用内更新下载到 100% 后永久卡死**：下载流此前只计数进度、未把数据写入文件，导致安装包 0 字节且下载流程永不结束；现改为边下边写、结束后校验完整性（字节数不符直接判失败）\n- 下载竞速增加 10 分钟整体超时兜底，任何线路挂起都不会再卡住界面\n- 修复「已是最新版本仍弹『发现新版本』」：本机已升级后，历史残留的更新记录（v5.3.17 及更早版本升级到最新后遗留）会被自动丢弃\n- 手机端不受影响（下载为手写循环写入，无此问题）",
   "userscript": {
     "meta": "https://gcore.jsdelivr.net/gh/zk26/Douyin_FireHelper@main/update/DouyinFireHelper.meta.js",
     "install": "https://gcore.jsdelivr.net/gh/zk26/Douyin_FireHelper@main/DouyinFireHelper.user.js"
   },
   "android": {
-    "url": "https://github.com/zk26/Douyin_FireHelper/releases/download/v5.3.17/DouyinFireHelper.apk",
-    "sha256": "ffbcebade155135699cfce2cea8fd3c3780cbc3dce350ef6fc71599b1aab89ba"
+    "url": "https://github.com/zk26/Douyin_FireHelper/releases/download/v5.3.18/DouyinFireHelper.apk",
+    "sha256": "bbab13d43ca56f07d134143b87aff32ae62617df93e1699f444e9db1996bca75"
   },
   "windows": {
-    "url": "https://github.com/zk26/Douyin_FireHelper/releases/download/v5.3.17/DouyinFireHelper.exe",
-    "sha256": "ae6834517e42bd3805522a96829d7652bf87d023d32794e9beeed5cff0e1775e"
+    "url": "https://github.com/zk26/Douyin_FireHelper/releases/download/v5.3.18/DouyinFireHelper.exe",
+    "sha256": "2b34d218516694c7c69a94c10745a10bbe48292dd159e9b57053bdbf3d2ee306"
   }
 }

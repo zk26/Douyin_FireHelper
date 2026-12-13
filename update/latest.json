@@ -1,16 +1,16 @@
 {
-  "version": "5.3.25",
-  "changelog": "- **电脑端更新机制重构：先测速、再下载**：点「现在更新」后先并发探测 GitHub 直链与各加速镜像的 128KB 拉取耗时，自动选中最快节点后单线完整下载（不再三路并发抢带宽）；选中线路失败自动切换次快线路，整包 sha256 校验不过同样换线重下\n- **便携版升级体验**：更新完成自动替换原路径 exe 并重启；重启后弹「已成功升级到 vX」提示，无需任何手动操作\n- 更新弹窗新增节点测速阶段的流动进度条动画",
+  "version": "5.3.26",
+  "changelog": "- **头像抓取修复（双端共用引擎脚本）**：群聊拼贴头像不再抓取，直接用默认头像；个人头像只认明确带头像标记的元素，聊天图片/贴纸不再被误当头像\n- **手机端更新弹窗**：下载到 100% 后显示「正在准备安装…」+ 主题色旋转加载环，校验与拉起安装器的间隙不再像卡死\n- **手机端好友列表滑动修复**：配置页内外两层换成 NestedScrollView，长列表可正常内部滚动，滚到底后页面继续滚动",
   "userscript": {
     "meta": "https://gcore.jsdelivr.net/gh/zk26/Douyin_FireHelper@main/update/DouyinFireHelper.meta.js",
     "install": "https://gcore.jsdelivr.net/gh/zk26/Douyin_FireHelper@main/DouyinFireHelper.user.js"
   },
   "android": {
-    "url": "https://github.com/zk26/Douyin_FireHelper/releases/download/v5.3.25/DouyinFireHelper.apk",
+    "url": "https://github.com/zk26/Douyin_FireHelper/releases",
     "sha256": "37d7f86ba55e01fca625f32c378fe976298df94f3edce515a01363343d010de6"
   },
   "windows": {
-    "url": "https://github.com/zk26/Douyin_FireHelper/releases/download/v5.3.25/DouyinFireHelper.exe",
+    "url": "https://github.com/zk26/Douyin_FireHelper/releases",
     "sha256": "342bbaf170945249b98d1b94c5a0eda13a4ea4bd03237b9150897b601d885cc4"
   }
 }

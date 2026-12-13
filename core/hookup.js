@@ -50,13 +50,42 @@
       name = String(name || '').trim();
       if (name && !seen.has(name)) { seen.add(name); users.push(name); }
     }
-    // 名字元素向上找几层就是会话条目，条目里除了头像还可能有火花/等级/直播等小图标，
-    // 所以不能直接拿第一个 img，必须挑出真正的那张头像；抓不到就留空，由 UI 用首字徽章兜底
+    // 名字元素向上找几层就是会话条目；头像只认「class 明确含 avatar/portrait/photo」的容器，
+    // 抓不到就留空，由 UI 用默认头像兜底（群聊拼贴头像也走默认）
     function avatarOf(nameEl) {
       var p = nameEl;
       for (var i = 0; i < 5 && p && p !== document.body; i++) {
         p = p.parentElement;
         if (!p) break;
+        // 优先找明确的头像容器；跳过包着名字的容器（如 item-header-name）
+        var boxes = p.querySelectorAll('[class*="avatar"], [class*="portrait"], [class*="photo"]');
+        for (var b = 0; b < boxes.length; b++) {
+          var box = boxes[b];
+          if (box.contains(nameEl)) continue;
+          var imgs = box.tagName === 'IMG' ? [box] : Array.prototype.slice.call(box.querySelectorAll('img'));
+          var bigImgs = [];
+          for (var k = 0; k < imgs.length; k++) {
+            var im = imgs[k];
+            var rw = 0;
+            try { rw = im.getBoundingClientRect().width || 0; } catch (e) { rw = 0; }
+            var w = Math.max(rw, im.naturalWidth || 0, im.width || 0);
+            var cls = String((im.className && im.className.baseVal !== undefined) ? im.className.baseVal : (im.className || ''));
+            if (/emoji|icon|badge|level|flame|spark|fire|honor/i.test(cls + ' ' + String(im.src || ''))) continue;
+            if (w >= 20) bigImgs.push(im);
+          }
+          // 群聊拼贴头像：同一容器里塞了 ≥2 张相近尺寸的成员头像 → 群聊不取头像，走默认
+          if (bigImgs.length >= 2) return '';
+          if (bigImgs.length === 1) {
+            var src = String(bigImgs[0].currentSrc || bigImgs[0].src || bigImgs[0].getAttribute('data-src') || '');
+            if (/^https?:/i.test(src)) return src;
+          }
+          // 头像用背景图实现时直接取背景图
+          var bg = '';
+          try { bg = window.getComputedStyle(box).backgroundImage || ''; } catch (e) { bg = ''; }
+          var m = bg.match(/url\(["']?(.*?)["']?\)/);
+          if (m && m[1] && /^https?:/i.test(m[1])) return m[1];
+        }
+        // 该层没有明确的头像容器才退回通用评分
         var found = bestAvatarIn(p);
         if (found) return found;
       }
@@ -78,7 +107,9 @@
         if (w > 0 && w < 24) continue;
         if (/emoji|icon|badge|level|flame|spark|fire|honor/i.test(cls) || /emoji|icon|badge|level|flame|spark|fire|honor/i.test(src)) continue;
         var isAvatarCls = /avatar|head|photo|portrait/i.test(cls) || /avatar|head|photo|portrait/i.test(src);
-        var score = (isAvatarCls ? 30 : 0) + (w >= 32 ? 10 : (w > 0 ? 3 : 6)) + Math.min(w, 96) / 96;
+        // 只有明确带头像标记的 img 才参与评分，避免把聊天图片/贴纸误当头像
+        if (!isAvatarCls) continue;
+        var score = (w >= 32 ? 10 : (w > 0 ? 3 : 6)) + Math.min(w, 96) / 96;
         if (score > bestScore) { bestScore = score; best = src; }
       }
       if (best) return best;

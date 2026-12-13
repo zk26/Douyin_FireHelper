@@ -86,7 +86,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var updateStatus: TextView
 
     private lateinit var friendGrid: LinearLayout
-    private lateinit var friendScroll: ScrollView
+    private lateinit var friendScroll: androidx.core.widget.NestedScrollView
     private lateinit var friendEmpty: TextView
     private lateinit var friendCount: TextView
     private lateinit var btnFetchUsersConfig: TextView
@@ -516,6 +516,7 @@ class MainActivity : AppCompatActivity() {
         val progressBox = view.findViewById<View>(R.id.update_progress_box)
         val bar = view.findViewById<ProgressBar>(R.id.update_progress)
         val progressText = view.findViewById<TextView>(R.id.update_progress_text)
+        val spinner = view.findViewById<ProgressBar>(R.id.update_spinner)
         val dialog = androidx.appcompat.app.AlertDialog.Builder(this)
             .setView(view)
             .setCancelable(false)
@@ -531,7 +532,8 @@ class MainActivity : AppCompatActivity() {
             if (downloadingUpdate) return@setOnClickListener
             choices.visibility = View.GONE
             progressBox.visibility = View.VISIBLE
-            startUpdate(release, bar, progressText, dialog)
+            spinner.visibility = View.GONE
+            startUpdate(release, bar, progressText, spinner, dialog)
         }
         dialog.show()
         // 玻璃卡圆角：去掉系统默认灰底遮罩下的直角窗口背景
@@ -542,6 +544,7 @@ class MainActivity : AppCompatActivity() {
         release: Updater.Release,
         bar: ProgressBar,
         progressText: TextView,
+        spinner: ProgressBar,
         dialog: androidx.appcompat.app.AlertDialog
     ) {
         // 清单里还没写入直链时退回到发布页，避免把网页当成安装包下载
@@ -552,6 +555,7 @@ class MainActivity : AppCompatActivity() {
         }
         downloadingUpdate = true
         bar.progress = 0
+        spinner.visibility = View.GONE
         progressText.text = "正在选择最快线路…"
 
         Updater.download(
@@ -561,7 +565,14 @@ class MainActivity : AppCompatActivity() {
                 runOnUiThread {
                     if (!isFinishing) {
                         bar.progress = pct
-                        progressText.text = "正在下载 $pct%"
+                        if (pct >= 100) {
+                            // 下载满 100% 后还有 sha256 校验 + 拉起安装器的间隙，转圈提示「准备安装」
+                            spinner.visibility = View.VISIBLE
+                            progressText.text = "正在准备安装…"
+                        } else {
+                            spinner.visibility = View.GONE
+                            progressText.text = "正在下载 $pct%"
+                        }
                     }
                 }
             },

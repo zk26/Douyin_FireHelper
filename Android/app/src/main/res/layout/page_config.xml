@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 配置页：账号 / 目标好友 / 发送时间 / 消息模板 -->
-<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+<!-- 配置页：账号 / 目标好友 / 发送时间 / 消息模板（外层 NestedScrollView：内层好友列表滚动时页面不抢滑动） -->
+<androidx.core.widget.NestedScrollView xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/page_config"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
@@ -159,7 +159,8 @@
                 android:gravity="center"
                 android:text="还没有好友列表，点下方按钮从会话列表获取" />
 
-            <ScrollView
+            <!-- 嵌套滚动：外层是页面级 ScrollView，内层必须用 NestedScrollView 才能接管滑动 -->
+            <androidx.core.widget.NestedScrollView
                 android:id="@+id/friend_scroll"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
@@ -174,7 +175,7 @@
                     android:background="@drawable/bg_inset"
                     android:orientation="vertical"
                     android:padding="8dp" />
-            </ScrollView>
+            </androidx.core.widget.NestedScrollView>
 
             <EditText
                 android:id="@+id/users_input"
@@ -375,4 +376,4 @@
             android:layout_marginTop="16dp"
             android:text="应用配置" />
     </LinearLayout>
-</ScrollView>
+</androidx.core.widget.NestedScrollView>

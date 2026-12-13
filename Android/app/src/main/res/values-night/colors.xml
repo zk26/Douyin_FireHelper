@@ -59,4 +59,13 @@
 
     <color name="dfh_ripple">#33FFFFFF</color>
     <color name="dfh_scrim">#AA000000</color>
+
+    <color name="dfh_tile">#14FFFFFF</color>
+    <color name="dfh_hairline">#1FFFFFFF</color>
+
+    <color name="dfh_nav_scrim">#E00F0F1F</color>
+
+    <color name="dfh_mascot_glow">#4DFFD9F0</color>
+    <color name="dfh_mascot_glow_fade">#00FFD9F0</color>
+    <color name="dfh_accent_wash">#2637307A</color>
 </resources>

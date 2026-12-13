@@ -1,6 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- 底部导航栏：多层玻璃体色，中央淡青色带模拟光线折射 -->
 <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- 磨砂底：先把下方内容压暗/压淡，玻璃层再叠折射 -->
+    <item>
+        <shape android:shape="rectangle">
+            <solid android:color="@color/dfh_nav_scrim" />
+            <corners android:radius="30dp" />
+        </shape>
+    </item>
     <item>
         <shape android:shape="rectangle">
             <gradient

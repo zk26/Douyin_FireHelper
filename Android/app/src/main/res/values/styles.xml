@@ -119,6 +119,74 @@
         <item name="android:tint">@color/dfh_text_mute</item>
     </style>
 
+    <!-- ============ 分区标题 / 数据磁贴 / 链接行 ============ -->
+    <style name="DfhSectionTitle">
+        <item name="android:textColor">@color/dfh_text</item>
+        <item name="android:textSize">15sp</item>
+        <item name="android:textStyle">bold</item>
+        <item name="android:includeFontPadding">false</item>
+    </style>
+
+    <style name="DfhSectionSub">
+        <item name="android:textColor">@color/dfh_text_mute</item>
+        <item name="android:textSize">11sp</item>
+        <item name="android:includeFontPadding">false</item>
+    </style>
+
+    <style name="DfhBadge">
+        <item name="android:layout_width">30dp</item>
+        <item name="android:layout_height">30dp</item>
+        <item name="android:background">@drawable/bg_badge</item>
+        <item name="android:padding">7dp</item>
+    </style>
+
+    <style name="DfhStatLabel">
+        <item name="android:textColor">@color/dfh_text_mute</item>
+        <item name="android:textSize">11sp</item>
+        <item name="android:includeFontPadding">false</item>
+    </style>
+
+    <style name="DfhStatValue">
+        <item name="android:textColor">@color/dfh_text</item>
+        <item name="android:textSize">19sp</item>
+        <item name="android:textStyle">bold</item>
+        <item name="android:includeFontPadding">false</item>
+    </style>
+
+    <style name="DfhRowTitle">
+        <item name="android:textColor">@color/dfh_text</item>
+        <item name="android:textSize">14sp</item>
+        <item name="android:textStyle">bold</item>
+    </style>
+
+    <style name="DfhRowSub">
+        <item name="android:textColor">@color/dfh_text_mute</item>
+        <item name="android:textSize">11sp</item>
+    </style>
+
+    <style name="DfhLinkRow">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">58dp</item>
+        <item name="android:orientation">horizontal</item>
+        <item name="android:gravity">center_vertical</item>
+        <item name="android:background">@drawable/ripple_row</item>
+        <item name="android:paddingStart">14dp</item>
+        <item name="android:paddingEnd">14dp</item>
+        <item name="android:clickable">true</item>
+        <item name="android:focusable">true</item>
+    </style>
+
+    <style name="DfhButtonTile" parent="DfhButtonBase">
+        <item name="android:layout_height">48dp</item>
+        <item name="android:background">@drawable/ripple_button_secondary</item>
+        <item name="android:textColor">@color/dfh_text</item>
+        <item name="android:textSize">13sp</item>
+        <item name="android:gravity">center_vertical|start</item>
+        <item name="android:paddingStart">14dp</item>
+        <item name="android:paddingEnd">10dp</item>
+        <item name="android:drawablePadding">7dp</item>
+    </style>
+
     <style name="DfhNavLabel">
         <item name="android:layout_width">wrap_content</item>
         <item name="android:layout_height">wrap_content</item>

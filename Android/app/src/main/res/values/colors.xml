@@ -70,4 +70,16 @@
 
     <color name="dfh_ripple">#2E17172E</color>
     <color name="dfh_scrim">#6617172E</color>
+
+    <!-- 卡片内的数据磁贴 / 分隔细线 -->
+    <color name="dfh_tile">#0A17172E</color>
+    <color name="dfh_hairline">#1417172E</color>
+
+    <!-- 底部导航的磨砂底：压住下方文字，保证导航自身清晰 -->
+    <color name="dfh_nav_scrim">#D9F5F6FE</color>
+
+    <!-- 吉祥物光晕 / 强调色卡面 -->
+    <color name="dfh_mascot_glow">#5CFFD9F0</color>
+    <color name="dfh_mascot_glow_fade">#00FFD9F0</color>
+    <color name="dfh_accent_wash">#33DCD8FF</color>
 </resources>

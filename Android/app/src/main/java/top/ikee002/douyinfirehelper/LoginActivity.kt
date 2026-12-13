@@ -92,39 +92,44 @@ class LoginActivity : AppCompatActivity() {
 
             override fun onPageFinished(view: WebView, url: String) {
                 checkLogin()
-                centerQrCode(view)
-                // SPA 后续渲染可能重置滚动位置，延迟再校正一轮
-                view.postDelayed({ if (!isFinishing && !done) centerQrCode(view) }, 1500)
-                // 二维码浮层可能在跨域 iframe 里，JS 够不到内部滚动；
-                // 直接把整个页面等比缩小到大致适配屏宽，保证二维码完整可见
-                view.postDelayed({
-                    if (!isFinishing && !done) view.zoomBy(0.55f)
-                }, 2500)
+                fitLoginPage(view)
+                // 抖音是 SPA，渲染完成前宽度会变，多补两轮校正
+                view.postDelayed({ if (!isFinishing && !done) fitLoginPage(view) }, 800)
+                view.postDelayed({ if (!isFinishing && !done) fitLoginPage(view) }, 2500)
             }
         }
         webView.loadUrl(LOGIN_URL)
     }
 
     /**
-     * 桌面版登录页比手机屏宽，二维码浮层初始会偏在左侧被切一半。
-     * 抖音是 SPA，内容在 finish 之后才陆续渲染，所以在页面里开一个短周期
-     * 校正循环：持续禁掉横向溢出并把可横向滚动容器滚到中间，直到宽度适配。
+     * 桌面版登录页按 PC 宽度排版，直接塞进手机屏会把二维码切掉一半。
+     * 这里在页面里做持续校正：内容比视口宽时按比例用 CSS zoom 缩到适配，
+     * 同时把可横向滚动的容器滚到中间。多次注入以覆盖 SPA 的反复重排。
      */
-    private fun centerQrCode(view: WebView) {
+    private fun fitLoginPage(view: WebView) {
         view.evaluateJavascript(
             "(function(){try{" +
+                "var de=document.documentElement;" +
+                "if(!de)return;" +
+                "if(window.__dfhT)clearInterval(window.__dfhT);" +
                 "var n=0;" +
-                "var t=setInterval(function(){" +
+                "window.__dfhT=setInterval(function(){" +
                 "n++;" +
-                "var de=document.documentElement,se=document.scrollingElement||de;" +
-                "if(de)de.style.overflowX='hidden';" +
-                "var w=se?se.clientWidth:0,sw=se?se.scrollWidth:0;" +
-                "if(se&&sw>w+20)se.scrollLeft=(sw-w)/2;" +
+                "var se=document.scrollingElement||de;" +
+                "var vw=window.innerWidth||de.clientWidth;" +
+                "var z=window.__dfhZ||1;" +
+                "var cw=Math.max(de.scrollWidth, document.body?document.body.scrollWidth:0);" +
+                // 桌面版登录页实际排版宽度约 1500，先按基准缩放，再按溢出继续收紧
+                "if(!window.__dfhZ&&vw<1500){z=Math.max(0.58,(vw-10)/1500);}" +
+                "if(cw>vw+24){z=Math.max(0.42, Math.min(z, z*(vw-4)/cw));}" +
+                "if(z<0.999){de.style.zoom=z;window.__dfhZ=z;}" +
+                "de.style.overflowX='hidden';" +
+                "if(se)se.scrollLeft=(se.scrollWidth-se.clientWidth)/2;" +
                 "var els=document.querySelectorAll('div,section');" +
-                "for(var i=0;i<els.length&&i<200;i++){var el=els[i];" +
+                "for(var i=0;i<els.length&&i<160;i++){var el=els[i];" +
                 "if(el.scrollWidth>el.clientWidth+20)el.scrollLeft=(el.scrollWidth-el.clientWidth)/2;}" +
-                "if(n>=6||(w>0&&sw<=w+20)){clearInterval(t);}" +
-                "},500);" +
+                "if(n>=16)clearInterval(window.__dfhT);" +
+                "},300);" +
             "}catch(e){}})()",
             null
         )

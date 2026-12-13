@@ -1,0 +1,361 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 配置页：账号 / 目标好友 / 发送时间 / 消息模板 -->
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/page_config"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:fillViewport="true"
+    android:scrollbars="none"
+    android:visibility="gone">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:paddingBottom="112dp">
+
+        <!-- ===================== 账号登录 ===================== -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:background="@drawable/bg_card"
+            android:orientation="vertical"
+            android:padding="16dp">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <ImageView
+                    style="@style/DfhBadge"
+                    android:contentDescription="@null"
+                    android:src="@drawable/ic_login"
+                    android:tint="@color/dfh_primary" />
+
+                <TextView
+                    style="@style/DfhSectionTitle"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="10dp"
+                    android:layout_weight="1"
+                    android:text="账号登录" />
+
+                <TextView
+                    style="@style/DfhSectionSub"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="Cookie" />
+            </LinearLayout>
+
+            <TextView
+                style="@style/DfhHint"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:text="扫码登录后会直接写入登录凭证，无需手动抓包" />
+
+            <EditText
+                android:id="@+id/cookie_input"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:background="@drawable/bg_input"
+                android:gravity="top"
+                android:hint="粘贴 douyin.com 的完整 Cookie…"
+                android:importantForAutofill="no"
+                android:inputType="textMultiLine"
+                android:maxLines="3"
+                android:minLines="3"
+                android:padding="14dp"
+                android:scrollbars="vertical"
+                android:textColor="@color/dfh_text"
+                android:textColorHint="@color/dfh_text_mute"
+                android:textSize="12sp" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:orientation="horizontal">
+
+                <TextView
+                    android:id="@+id/btn_login"
+                    style="@style/DfhButtonSecondary"
+                    android:layout_width="0dp"
+                    android:layout_height="48dp"
+                    android:layout_weight="1"
+                    android:text="扫码登录" />
+
+                <TextView
+                    android:id="@+id/btn_save_cookie"
+                    style="@style/DfhButtonPrimary"
+                    android:layout_width="0dp"
+                    android:layout_height="48dp"
+                    android:layout_marginStart="10dp"
+                    android:layout_weight="1"
+                    android:text="保存 Cookie" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <!-- ===================== 目标好友 ===================== -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:background="@drawable/bg_card"
+            android:orientation="vertical"
+            android:padding="16dp">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <ImageView
+                    style="@style/DfhBadge"
+                    android:contentDescription="@null"
+                    android:src="@drawable/ic_users"
+                    android:tint="@color/dfh_primary" />
+
+                <TextView
+                    style="@style/DfhSectionTitle"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="10dp"
+                    android:layout_weight="1"
+                    android:text="目标好友" />
+
+                <TextView
+                    style="@style/DfhSectionSub"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="按顺序发送" />
+            </LinearLayout>
+
+            <TextView
+                style="@style/DfhHint"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:text="从好友列表勾选，勾选顺序就是发送顺序；也可以直接手动输入用户名" />
+
+            <TextView
+                android:id="@+id/btn_pick_friends"
+                style="@style/DfhButtonPrimary"
+                android:layout_width="match_parent"
+                android:layout_height="48dp"
+                android:layout_marginTop="12dp"
+                android:text="选择好友" />
+
+            <EditText
+                android:id="@+id/users_input"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:background="@drawable/bg_input"
+                android:gravity="top"
+                android:hint="用户名1&#10;用户名2"
+                android:importantForAutofill="no"
+                android:inputType="textMultiLine"
+                android:minLines="3"
+                android:padding="14dp"
+                android:textColor="@color/dfh_text"
+                android:textColorHint="@color/dfh_text_mute"
+                android:textSize="13sp" />
+
+            <TextView
+                android:id="@+id/btn_fetch_users_config"
+                style="@style/DfhButtonSecondary"
+                android:layout_width="match_parent"
+                android:layout_height="48dp"
+                android:layout_marginTop="10dp"
+                android:text="从会话列表自动获取" />
+        </LinearLayout>
+
+        <!-- ===================== 发送时间 ===================== -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:background="@drawable/bg_card"
+            android:orientation="vertical"
+            android:padding="16dp">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <ImageView
+                    style="@style/DfhBadge"
+                    android:contentDescription="@null"
+                    android:src="@drawable/ic_clock"
+                    android:tint="@color/dfh_primary" />
+
+                <TextView
+                    style="@style/DfhSectionTitle"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="10dp"
+                    android:layout_weight="1"
+                    android:text="发送时间" />
+
+                <TextView
+                    style="@style/DfhSectionSub"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="HH:mm:ss" />
+            </LinearLayout>
+
+            <EditText
+                android:id="@+id/time_input"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:background="@drawable/bg_input"
+                android:hint="00:01:00（留空用默认）"
+                android:importantForAutofill="no"
+                android:inputType="text"
+                android:padding="14dp"
+                android:textColor="@color/dfh_text"
+                android:textColorHint="@color/dfh_text_mute"
+                android:textSize="13sp" />
+
+            <HorizontalScrollView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:scrollbars="none">
+
+                <LinearLayout
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:orientation="horizontal">
+
+                    <TextView
+                        android:id="@+id/chip_t1"
+                        style="@style/DfhChip"
+                        android:layout_width="wrap_content"
+                        android:text="00:01:00" />
+
+                    <TextView
+                        android:id="@+id/chip_t2"
+                        style="@style/DfhChip"
+                        android:layout_width="wrap_content"
+                        android:layout_marginStart="8dp"
+                        android:text="07:30:00" />
+
+                    <TextView
+                        android:id="@+id/chip_t3"
+                        style="@style/DfhChip"
+                        android:layout_width="wrap_content"
+                        android:layout_marginStart="8dp"
+                        android:text="12:00:00" />
+
+                    <TextView
+                        android:id="@+id/chip_t4"
+                        style="@style/DfhChip"
+                        android:layout_width="wrap_content"
+                        android:layout_marginStart="8dp"
+                        android:text="21:00:00" />
+                </LinearLayout>
+            </HorizontalScrollView>
+        </LinearLayout>
+
+        <!-- ===================== 消息模板 ===================== -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:background="@drawable/bg_card"
+            android:orientation="vertical"
+            android:padding="16dp">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <ImageView
+                    style="@style/DfhBadge"
+                    android:contentDescription="@null"
+                    android:src="@drawable/ic_send"
+                    android:tint="@color/dfh_primary" />
+
+                <TextView
+                    style="@style/DfhSectionTitle"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="10dp"
+                    android:layout_weight="1"
+                    android:text="消息模板" />
+
+                <TextView
+                    style="@style/DfhSectionSub"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="支持占位符" />
+            </LinearLayout>
+
+            <EditText
+                android:id="@+id/msg_input"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:background="@drawable/bg_input"
+                android:hint="续火 | 火花已续 [天数] 天"
+                android:importantForAutofill="no"
+                android:inputType="text"
+                android:padding="14dp"
+                android:textColor="@color/dfh_text"
+                android:textColorHint="@color/dfh_text_mute"
+                android:textSize="13sp" />
+
+            <HorizontalScrollView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:scrollbars="none">
+
+                <LinearLayout
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:orientation="horizontal">
+
+                    <TextView
+                        android:id="@+id/chip_m1"
+                        style="@style/DfhChip"
+                        android:layout_width="wrap_content"
+                        android:text="插入 [天数]" />
+
+                    <TextView
+                        android:id="@+id/chip_m2"
+                        style="@style/DfhChip"
+                        android:layout_width="wrap_content"
+                        android:layout_marginStart="8dp"
+                        android:text="插入 [重燃进度]" />
+
+                    <TextView
+                        android:id="@+id/chip_m3"
+                        style="@style/DfhChip"
+                        android:layout_width="wrap_content"
+                        android:layout_marginStart="8dp"
+                        android:text="插入 [剩余天数]" />
+                </LinearLayout>
+            </HorizontalScrollView>
+        </LinearLayout>
+
+        <TextView
+            android:id="@+id/btn_apply_config"
+            style="@style/DfhButtonPrimary"
+            android:layout_width="match_parent"
+            android:layout_height="52dp"
+            android:layout_marginTop="16dp"
+            android:text="应用配置" />
+    </LinearLayout>
+</ScrollView>

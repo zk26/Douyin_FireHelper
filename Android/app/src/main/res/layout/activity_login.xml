@@ -11,21 +11,30 @@
     <!-- 顶栏 -->
     <LinearLayout
         android:layout_width="match_parent"
-        android:layout_height="56dp"
+        android:layout_height="60dp"
+        android:layout_marginTop="4dp"
         android:gravity="center_vertical"
         android:orientation="horizontal">
 
-        <ImageView
-            android:id="@+id/btn_login_back"
-            style="@style/DfhIconButton"
-            android:contentDescription="返回"
-            android:src="@drawable/ic_back"
-            android:tint="@color/dfh_text_dim" />
+        <FrameLayout
+            android:layout_width="40dp"
+            android:layout_height="40dp"
+            android:background="@drawable/bg_avatar">
+
+            <ImageView
+                android:id="@+id/btn_login_back"
+                style="@style/DfhIconButton"
+                android:layout_gravity="center"
+                android:contentDescription="返回"
+                android:padding="8dp"
+                android:src="@drawable/ic_back"
+                android:tint="@color/dfh_text_dim" />
+        </FrameLayout>
 
         <LinearLayout
             android:layout_width="0dp"
             android:layout_height="wrap_content"
-            android:layout_marginStart="10dp"
+            android:layout_marginStart="12dp"
             android:layout_weight="1"
             android:orientation="vertical">
 
@@ -40,22 +49,50 @@
                 style="@style/DfhHint"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
+                android:layout_marginTop="2dp"
                 android:text="正在加载扫码登录页…" />
         </LinearLayout>
     </LinearLayout>
 
-    <!-- 扫码登录 WebView -->
+    <!-- 扫码登录 WebView：玻璃外框 + 内嵌页面 -->
     <FrameLayout
         android:layout_width="match_parent"
         android:layout_height="0dp"
-        android:layout_marginTop="8dp"
-        android:layout_marginBottom="4dp"
-        android:layout_weight="1">
+        android:layout_marginTop="6dp"
+        android:layout_weight="1"
+        android:background="@drawable/bg_card"
+        android:padding="6dp">
 
         <WebView
             android:id="@+id/login_web"
             android:layout_width="match_parent"
-            android:layout_height="match_parent"
-            android:background="@drawable/bg_card" />
+            android:layout_height="match_parent" />
     </FrameLayout>
+
+    <!-- 隐私提示 -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="12dp"
+        android:layout_marginBottom="12dp"
+        android:background="@drawable/bg_card"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:padding="14dp">
+
+        <ImageView
+            android:layout_width="18dp"
+            android:layout_height="18dp"
+            android:contentDescription="@null"
+            android:src="@drawable/ic_tip"
+            android:tint="@color/dfh_text_mute" />
+
+        <TextView
+            style="@style/DfhHint"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="10dp"
+            android:layout_weight="1"
+            android:text="登录凭证仅加密保存在本机，只用于自动续火，请勿分享给他人。" />
+    </LinearLayout>
 </LinearLayout>

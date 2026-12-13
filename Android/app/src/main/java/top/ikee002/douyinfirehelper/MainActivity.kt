@@ -2,6 +2,7 @@ package top.ikee002.douyinfirehelper
 
 import android.Manifest
 import android.animation.ValueAnimator
+import android.graphics.BitmapFactory
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Typeface
@@ -15,6 +16,7 @@ import android.text.SpannableStringBuilder
 import android.text.style.ForegroundColorSpan
 import android.view.View
 import android.view.animation.PathInterpolator
+import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.ImageView
@@ -154,6 +156,14 @@ class MainActivity : AppCompatActivity() {
         requestNotifPermissionIfNeeded()
         updateEngineUi()
         autoCheckUpdateIfNeeded()
+        // 状态点呼吸灯：运行/等待时持续呼吸，空闲时像待机指示灯
+        ValueAnimator.ofFloat(0.45f, 1f).apply {
+            duration = 1200
+            repeatMode = ValueAnimator.REVERSE
+            repeatCount = ValueAnimator.INFINITE
+            interpolator = fluidInterpolator
+            addUpdateListener { heroDot.alpha = it.animatedValue as Float }
+        }.start()
     }
 
     override fun onResume() {
@@ -245,6 +255,7 @@ class MainActivity : AppCompatActivity() {
 
         findViewById<TextView>(R.id.btn_fetch_users).setOnClickListener { fetchUsers() }
         findViewById<TextView>(R.id.btn_fetch_users_config).setOnClickListener { fetchUsers() }
+        findViewById<TextView>(R.id.btn_pick_friends).setOnClickListener { showFriendPicker() }
 
         findViewById<TextView>(R.id.btn_reset_day).setOnClickListener {
             if (!Engine.isRunning()) { toast("请先启动引擎"); return@setOnClickListener }
@@ -418,63 +429,57 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun promptUpdate(release: Updater.Release) {
+        val view = layoutInflater.inflate(R.layout.dialog_update, null)
+        view.findViewById<TextView>(R.id.update_badge).text = "v${release.version}"
         val detail = release.changelog.lines()
             .map { it.trim() }
             .filter { it.isNotEmpty() }
-            .take(8)
-            .joinToString("\n")
-        val msg = if (detail.isBlank()) {
-            "新版本 v${release.version}，是否现在下载更新？"
-        } else {
-            "新版本 v${release.version}\n\n$detail"
+            .take(10)
+            .joinToString("\n") { line ->
+                if (line.startsWith("·") || line.startsWith("-")) line else "· $line"
+            }
+        view.findViewById<TextView>(R.id.update_changelog).text =
+            if (detail.isBlank()) "本次更新包含若干改进与修复。" else detail
+
+        val choices = view.findViewById<View>(R.id.update_choices)
+        val progressBox = view.findViewById<View>(R.id.update_progress_box)
+        val bar = view.findViewById<ProgressBar>(R.id.update_progress)
+        val progressText = view.findViewById<TextView>(R.id.update_progress_text)
+        val dialog = androidx.appcompat.app.AlertDialog.Builder(this)
+            .setView(view)
+            .setCancelable(false)
+            .create()
+
+        view.findViewById<View>(R.id.btn_update_later).setOnClickListener {
+            dialog.dismiss()
+            updateStatus.text = "发现新版本 v${release.version} · 已推迟"
         }
-        androidx.appcompat.app.AlertDialog.Builder(this)
-            .setTitle("发现新版本")
-            .setMessage(msg)
-            .setNegativeButton("稍后", null)
-            .setPositiveButton("立即更新") { _, _ -> startUpdate(release) }
-            .show()
+        view.findViewById<View>(R.id.btn_update_now).setOnClickListener {
+            if (downloadingUpdate) return@setOnClickListener
+            choices.visibility = View.GONE
+            progressBox.visibility = View.VISIBLE
+            startUpdate(release, bar, progressText, dialog)
+        }
+        dialog.show()
+        // 玻璃卡圆角：去掉系统默认灰底遮罩下的直角窗口背景
+        dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
     }
 
-    private fun startUpdate(release: Updater.Release) {
+    private fun startUpdate(
+        release: Updater.Release,
+        bar: ProgressBar,
+        progressText: TextView,
+        dialog: androidx.appcompat.app.AlertDialog
+    ) {
         // 清单里还没写入直链时退回到发布页，避免把网页当成安装包下载
         if (!release.url.contains("/releases/download/")) {
             updateStatus.text = "请到发布页下载 v${release.version}"
             openUrl(release.url)
             return
         }
-        if (downloadingUpdate) {
-            toast("正在下载安装包，请稍候")
-            return
-        }
         downloadingUpdate = true
-
-        val dy = resources.displayMetrics.density
-        val bar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
-            max = 100
-            progress = 0
-        }
-        val label = TextView(this).apply {
-            text = "正在下载 0%"
-            textSize = 13f
-            setTextColor(color(R.color.dfh_text_dim))
-        }
-        val box = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding((20 * dy).toInt(), (10 * dy).toInt(), (20 * dy).toInt(), 0)
-            addView(label, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
-            addView(
-                bar,
-                LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
-                    .apply { topMargin = (14 * dy).toInt() }
-            )
-        }
-        val dialog = androidx.appcompat.app.AlertDialog.Builder(this)
-            .setTitle("更新到 v${release.version}")
-            .setView(box)
-            .setCancelable(false)
-            .create()
-        dialog.show()
+        bar.progress = 0
+        progressText.text = "正在选择最快线路…"
 
         Updater.download(
             this,
@@ -483,7 +488,7 @@ class MainActivity : AppCompatActivity() {
                 runOnUiThread {
                     if (!isFinishing) {
                         bar.progress = pct
-                        label.text = "正在下载 $pct%"
+                        progressText.text = "正在下载 $pct%"
                     }
                 }
             },
@@ -794,17 +799,132 @@ class MainActivity : AppCompatActivity() {
                 log("WARNING", "好友列表为空 source=${obj.optString("source")} dom=${obj.optInt("domCount")} api=${obj.optInt("apiCount")}")
                 return@query
             }
-            val names = ArrayList<String>(arr.length())
+            val avatars = obj.optJSONObject("avatars") ?: JSONObject()
+            val friends = ArrayList<FriendStore.Friend>(arr.length())
             for (i in 0 until arr.length()) {
                 val n = arr.optString(i, "").trim()
-                if (n.isNotEmpty() && !names.contains(n)) names.add(n)
+                if (n.isNotEmpty() && friends.none { it.name == n }) {
+                    friends.add(FriendStore.Friend(n, avatars.optString(n, "")))
+                }
             }
-            val joined = names.joinToString("\n")
+            FriendStore.save(this, friends)
+            log("SUCCESS", "已获取 ${friends.size} 位好友，请在弹窗中勾选要续火的对象")
+            runOnUiThread { showFriendPicker(friends) }
+        }
+    }
+
+    // ---------------- 好友选择弹窗 ----------------
+    private val avatarCache = HashMap<String, android.graphics.Bitmap>()
+    private val avatarPool = java.util.concurrent.Executors.newFixedThreadPool(4)
+
+    private fun showFriendPicker() = showFriendPicker(FriendStore.load(this))
+
+    private fun showFriendPicker(friends: List<FriendStore.Friend>) {
+        if (friends.isEmpty()) {
+            toast("还没有好友数据，请先点「获取好友」")
+            return
+        }
+        val selectedNow = usersInput.text.toString()
+            .split('\n').map { it.trim() }.filter { it.isNotEmpty() }.toSet()
+        val dy = resources.displayMetrics.density
+        val dp = { v: Int -> (v * dy).toInt() }
+
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val checks = ArrayList<Pair<android.widget.CheckBox, String>>(friends.size)
+        friends.forEach { friend ->
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = android.view.Gravity.CENTER_VERTICAL
+                setPadding(dp(10), dp(7), dp(10), dp(7))
+            }
+            val cb = android.widget.CheckBox(this).apply {
+                isChecked = selectedNow.contains(friend.name) || selectedNow.isEmpty()
+            }
+            val avatar = ImageView(this).apply {
+                val size = dp(26)
+                layoutParams = LinearLayout.LayoutParams(size, size).apply { marginStart = dp(6) }
+                setBackgroundResource(R.drawable.bg_avatar)
+                clipToOutline = true
+                if (friend.avatar.isBlank()) {
+                    setImageResource(R.drawable.ic_avatar_placeholder)
+                } else {
+                    setImageResource(R.drawable.ic_avatar_placeholder)
+                    loadAvatar(friend.avatar, this)
+                }
+            }
+            val name = TextView(this).apply {
+                text = friend.name
+                textSize = 13f
+                setTextColor(color(R.color.dfh_text))
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    marginStart = dp(10)
+                }
+                maxLines = 1
+            }
+            row.setOnClickListener { cb.toggle() }
+            row.addView(cb)
+            row.addView(avatar)
+            row.addView(name)
+            box.addView(row)
+            checks.add(cb to friend.name)
+        }
+
+        val scroll = ScrollView(this).apply { addView(box) }
+        val dialog = androidx.appcompat.app.AlertDialog.Builder(this)
+            .setTitle("选择续火好友（${friends.size} 人）")
+            .setView(scroll)
+            .setCancelable(true)
+            .setPositiveButton("确定", null)
+            .setNegativeButton("取消", null)
+            .create()
+        dialog.show()
+        dialog.window?.apply {
+            setBackgroundDrawableResource(android.R.color.transparent)
+            setLayout(
+                (resources.displayMetrics.widthPixels * 0.86f).toInt(),
+                (resources.displayMetrics.heightPixels * 0.6f).toInt()
+            )
+        }
+        dialog.getButton(androidx.appcompat.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+            val ordered = friends.filter { f -> checks.firstOrNull { it.second == f.name }?.first?.isChecked == true }
+                .map { it.name }
+            if (ordered.isEmpty()) {
+                toast("至少选择一位好友")
+                return@setOnClickListener
+            }
+            val joined = ordered.joinToString("\n")
             usersInput.setText(joined)
-            Engine.command("setTargetUsers", JSONObject().put("list", joined).toString())
-            toast("已获取 ${names.size} 位好友")
-            log("SUCCESS", "已获取 ${names.size} 位好友并写入目标列表")
-            selectTab(1)
+            if (Engine.isRunning()) {
+                Engine.command("setTargetUsers", JSONObject().put("list", joined).toString())
+            }
+            log("SUCCESS", "已选择 ${ordered.size} 位好友，发送顺序与获取顺序一致")
+            toast("已选择 ${ordered.size} 位好友")
+            dialog.dismiss()
+        }
+    }
+
+    private fun loadAvatar(url: String, view: ImageView) {
+        val cached = synchronized(avatarCache) { avatarCache[url] }
+        if (cached != null) {
+            view.setImageBitmap(cached)
+            return
+        }
+        view.tag = url
+        avatarPool.execute {
+            val bmp = try {
+                val conn = java.net.URL(url).openConnection() as java.net.HttpURLConnection
+                conn.connectTimeout = 8000
+                conn.readTimeout = 8000
+                conn.setRequestProperty("Cache-Control", "no-cache")
+                if (conn.responseCode != 200) null
+                else BitmapFactory.decodeStream(conn.inputStream)
+            } catch (_: Throwable) {
+                null
+            }
+            if (bmp != null) synchronized(avatarCache) { if (avatarCache.size < 300) avatarCache[url] = bmp }
+            runOnUiThread {
+                if (bmp != null && view.tag == url) view.setImageBitmap(bmp)
+            }
         }
     }
 
@@ -893,10 +1013,10 @@ class MainActivity : AppCompatActivity() {
     private fun log(level: String, msg: String) = log(level, msg, now())
 
     private fun log(level: String, msg: String, time: String) {
-        logLines.addLast(LogLine(level, time, msg))
-        while (logLines.size > 400) logLines.removeFirst()
+        // 最新日志插到顶部，无需手动下滑就能看到
+        logLines.addFirst(LogLine(level, time, msg))
+        while (logLines.size > 400) logLines.removeLast()
         renderLog()
-        logScroll.post { logScroll.fullScroll(ScrollView.FOCUS_DOWN) }
     }
 
     private fun renderLog() {
@@ -916,7 +1036,9 @@ class MainActivity : AppCompatActivity() {
                 Spannable.SPAN_EXCLUSIVE_EXCLUSIVE
             )
         }
+        logText.setTextColor(color(R.color.dfh_text))
         logText.text = sb
+        logScroll.post { logScroll.smoothScrollTo(0, 0) }
     }
 
     private fun levelColor(level: String): Int = when (level) {

@@ -7,6 +7,8 @@
         <item name="android:textSize">34sp</item>
         <item name="android:textStyle">bold</item>
         <item name="android:includeFontPadding">false</item>
+        <item name="android:fontFamily">sans-serif-monospace</item>
+        <item name="android:letterSpacing">-0.02</item>
     </style>
 
     <style name="DfhHeroLabel">

@@ -424,7 +424,7 @@ function createUIWindow() {
     height: 760,
     minWidth: 760,
     minHeight: 600,
-    title: '抖音续火助手 v5.3.16',
+    title: '抖音续火助手 v5.3.17',
     icon: APP_ICON || undefined,
     backgroundColor: nativeTheme.shouldUseDarkColors ? '#0d0d1a' : '#f5f6fa',
     autoHideMenuBar: true,
@@ -457,7 +457,7 @@ function createUIWindow() {
 
 function createTray() {
   tray = new Tray(TRAY_ICON);
-  tray.setToolTip('抖音续火助手 v5.3.16');
+  tray.setToolTip('抖音续火助手 v5.3.17');
   const menu = Menu.buildFromTemplate([
     { label: '打开主界面', click: () => { if (!uiWin || uiWin.isDestroyed()) createUIWindow(); else { uiWin.show(); uiWin.focus(); } } },
     { type: 'separator' },
@@ -581,6 +581,90 @@ function downloadUpdateFile(url, dest, onProgress) {
   });
 }
 
+/** GitHub 直链 + 国内常见加速镜像前缀（镜像只转发 URL，内容仍由 sha256 兜底） */
+const MIRROR_PREFIXES = ['', 'https://ghfast.top/', 'https://gh-proxy.com/'];
+function buildMirrorUrls(url) {
+  if (!/github\.com|githubusercontent\.com/.test(url)) return [url];
+  return MIRROR_PREFIXES.map(p => p + url);
+}
+
+/**
+ * 多线路并发竞速下载：每条线路独立落盘、独立 sha256 校验，
+ * 第一条通过校验的线路胜出（改名成交付文件），其余线路清理丢弃。
+ * onProgress(received, total) 取所有线路中的领先进度。
+ */
+function raceDownloadUpdateFile(url, tmpFile, sha256, onProgress) {
+  const routes = buildMirrorUrls(url);
+  return new Promise((resolve, reject) => {
+    let settled = false;
+    let winner = -1;
+    let failures = 0;
+    const progressMap = new Array(routes.length).fill(null);
+
+    const routeDest = i => `${tmpFile}.route${i}`;
+    const cleanupRoute = i => { try { fs.unlinkSync(routeDest(i)); } catch (_) { /* 忽略 */ } };
+    const settle = (err) => {
+      if (settled) return;
+      settled = true;
+      routes.forEach((_, i) => { if (i !== winner) cleanupRoute(i); });
+      if (err) reject(err); else resolve(tmpFile);
+    };
+    const report = () => {
+      if (winner !== -1) return;
+      const best = progressMap
+        .filter(Boolean)
+        .map(p => ({ p, r: p.total ? p.received / p.total : 0 }))
+        .sort((a, b) => b.r - a.r)[0];
+      if (best) { try { onProgress(best.p.received, best.p.total); } catch (_) { /* 忽略 */ } }
+    };
+    const maybeFail = () => {
+      if (settled || winner !== -1) return;
+      if (failures >= routes.length) {
+        const firstErr = results.find(Boolean);
+        settle(firstErr || new Error('所有下载线路均失败，请检查网络'));
+      }
+    };
+    const results = new Array(routes.length).fill(null);
+
+    routes.forEach((u, i) => {
+      downloadUpdateFile(u, routeDest(i), (received, total) => {
+        progressMap[i] = { received, total };
+        report();
+      }).then((dest) => {
+        if (settled) { cleanupRoute(i); return; }
+        if (sha256) {
+          try {
+            const hash = crypto.createHash('sha256').update(fs.readFileSync(dest)).digest('hex');
+            if (hash !== String(sha256).toLowerCase()) {
+              cleanupRoute(i);
+              results[i] = new Error('安装包校验失败（sha256 不匹配）');
+              failures++;
+              return maybeFail();
+            }
+          } catch (e) {
+            cleanupRoute(i);
+            results[i] = e;
+            failures++;
+            return maybeFail();
+          }
+        }
+        if (winner === -1) {
+          winner = i;
+          try { fs.renameSync(dest, tmpFile); } catch (_) { /* 同目录 rename 失败则直接用原文件 */ }
+          settle(null);
+        } else {
+          cleanupRoute(i);
+        }
+      }).catch((e) => {
+        cleanupRoute(i);
+        results[i] = e;
+        failures++;
+        maybeFail();
+      });
+    });
+  });
+}
+
 /** PowerShell 单引号字符串转义 */
 const psStr = (s) => `'${String(s).replace(/'/g, "''")}'`;
 
@@ -645,8 +729,8 @@ async function applyUpdate(reason) {
     const dir = pickDownloadDir();
     const tmpFile = path.join(dir, `${path.basename(exePath)}.下载中.tmp`);
 
-    updateProgress('download', `开始下载 v${info.version}…`);
-    await downloadUpdateFile(info.url, tmpFile, (received, total) => {
+    updateProgress('download', `开始下载 v${info.version}（多线路择快）…`);
+    await raceDownloadUpdateFile(info.url, tmpFile, info.sha256, (received, total) => {
       const percent = total ? Math.min(100, Math.round((received * 100) / total)) : 0;
       sendToUI('update-progress', {
         stage: 'download', message: `正在下载 v${info.version}… ${percent}%`,
@@ -654,16 +738,7 @@ async function applyUpdate(reason) {
       });
     });
 
-    updateProgress('verify', '校验安装包完整性…');
-    if (info.sha256) {
-      const hash = crypto.createHash('sha256').update(fs.readFileSync(tmpFile)).digest('hex');
-      if (hash !== String(info.sha256).toLowerCase()) {
-        try { fs.unlinkSync(tmpFile); } catch (_) { /* 忽略 */ }
-        updateProgress('error', '安装包校验失败，已取消本次更新（旧版本未受影响）');
-        updateBusy = false;
-        return false;
-      }
-    }
+    updateProgress('verify', '安装包就绪，准备替换…');
 
     // 快捷方式策略：软件已放在桌面 → 不用任何后续步骤；
     // 放在别处 → 帮用户在桌面建一个快捷方式，更新后直接能找到

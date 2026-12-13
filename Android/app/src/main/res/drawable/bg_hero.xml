@@ -31,4 +31,38 @@
                 android:color="@color/dfh_glass_inner" />
         </shape>
     </item>
+
+    <!-- 可爱光斑：右上淡粉光环 + 左下淡紫光环 -->
+    <item
+        android:width="180dp"
+        android:height="180dp"
+        android:gravity="top|end"
+        android:top="-70dp"
+        android:end="-50dp">
+        <shape android:shape="oval">
+            <gradient
+                android:type="radial"
+                android:centerX="0.5"
+                android:centerY="0.5"
+                android:gradientRadius="90dp"
+                android:startColor="@color/dfh_hero_blob_warm"
+                android:endColor="@color/dfh_hero_blob_fade" />
+        </shape>
+    </item>
+    <item
+        android:width="160dp"
+        android:height="160dp"
+        android:gravity="bottom|start"
+        android:bottom="-60dp"
+        android:start="-50dp">
+        <shape android:shape="oval">
+            <gradient
+                android:type="radial"
+                android:centerX="0.5"
+                android:centerY="0.5"
+                android:gradientRadius="80dp"
+                android:startColor="@color/dfh_hero_blob_cool"
+                android:endColor="@color/dfh_hero_blob_fade" />
+        </shape>
+    </item>
 </layer-list>

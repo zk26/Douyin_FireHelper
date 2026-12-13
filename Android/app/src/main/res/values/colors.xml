@@ -34,6 +34,9 @@
     <color name="dfh_nav_selected_top">#E0DCD8FF</color>
     <color name="dfh_nav_selected_bottom">#99C9C3FF</color>
     <color name="dfh_nav_refraction">#33A9E6F5</color>
+    <color name="dfh_hero_blob_warm">#4DFFD9F0</color>
+    <color name="dfh_hero_blob_cool">#40D9C9FF</color>
+    <color name="dfh_hero_blob_fade">#00FFFFFF</color>
 
     <color name="dfh_primary">#6C5CE7</color>
     <color name="dfh_primary_dark">#5347D6</color>

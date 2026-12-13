@@ -1,16 +1,16 @@
 {
-  "version": "5.3.16",
-  "changelog": "- Android 底部导航选中态改为 340ms 连续滑动，带轻微液态拉伸与图标回弹，连续快速点击时可平滑接管动画\n- 页面根据切换方向横向缓入，旧页面同步淡出，不再直接跳变\n- 液态玻璃升级：透明渐变体色、顶部镜面高光、内侧折射描边、底栏淡青色折射带与右下背景光斑，亮暗主题分别适配\n- Windows 端同步版本号，功能与 v5.3.15 一致",
+  "version": "5.3.17",
+  "changelog": "- 手机端应用内更新弹窗重做：玻璃卡片 + 版本徽章 + 更新内容列表 + 圆角进度条；下载改为 GitHub 直链与国内镜像三线路并发竞速，先完成且校验通过的线路胜出，sha256 兜底防篡改\n- 电脑端应用内直更同步升级为三线路竞速下载（逻辑与手机端一致）\n- 好友列表新增头像：获取好友时顺带收集会话头像，列表里头像与名字同行（18~26dp 小头像），拿不到真实头像时用首字彩色徽章兜底；勾选结果按获取顺序写回，发送顺序与抖音会话列表一致\n- 手机端日志改为最新在顶部，无需下滑翻找\n- 手机端「目标好友」改为弹窗勾选：头像 + 名字列表，默认勾选当前已选好友，确认后按获取顺序写入；「获取好友」不再直接全量覆盖\n- 手机端概览页美化：状态主卡加双色可爱光斑，数字改等宽科技字体，状态点呼吸灯，卡片标题加品牌火花图标，提示卡换吉祥物\n- 手机端登录页二维码不再被切：页面内持续校正横向滚动，并把整页等比缩小适配屏宽",
   "userscript": {
     "meta": "https://gcore.jsdelivr.net/gh/zk26/Douyin_FireHelper@main/update/DouyinFireHelper.meta.js",
     "install": "https://gcore.jsdelivr.net/gh/zk26/Douyin_FireHelper@main/DouyinFireHelper.user.js"
   },
   "android": {
-    "url": "https://github.com/zk26/Douyin_FireHelper/releases/download/v5.3.16/DouyinFireHelper.apk",
-    "sha256": "b5f0dad162a584340d7c2cb8b38c69154d9fed6c8e61ae687ee24ca2c5980083"
+    "url": "https://github.com/zk26/Douyin_FireHelper/releases/download/v5.3.17/DouyinFireHelper.apk",
+    "sha256": "ffbcebade155135699cfce2cea8fd3c3780cbc3dce350ef6fc71599b1aab89ba"
   },
   "windows": {
-    "url": "https://github.com/zk26/Douyin_FireHelper/releases/download/v5.3.16/DouyinFireHelper.exe",
-    "sha256": "734ecac547fe3dcc1577aa88d1b1df4b6ddb1ab251ccffe13341e44794ff1268"
+    "url": "https://github.com/zk26/Douyin_FireHelper/releases/download/v5.3.17/DouyinFireHelper.exe",
+    "sha256": "ae6834517e42bd3805522a96829d7652bf87d023d32794e9beeed5cff0e1775e"
   }
 }

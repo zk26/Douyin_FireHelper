@@ -110,7 +110,12 @@ object Updater {
 
     // ---------------- 下载安装包 ----------------
 
-    /** 下载到 cacheDir/updates 并校验 sha256；onProgress 在后台线程回调 0~100 */
+    /**
+     * 多线路并发竞速下载：GitHub 直链 + 两个国内加速镜像同时开跑，
+     * 第一条完成且 sha256 校验通过的线路胜出，其余线路立即中止并清理。
+     * 镜像只是 URL 前缀转发，最终内容仍由 sha256 兜底，不怕镜像篡改。
+     * onProgress 在后台线程回调 0~100（取所有线路中的领先进度）。
+     */
     fun download(
         ctx: Context,
         release: Release,
@@ -119,63 +124,139 @@ object Updater {
     ) {
         val appCtx = ctx.applicationContext
         Thread {
-            var tmp: File? = null
-            try {
-                val dir = File(appCtx.cacheDir, "updates")
-                dir.mkdirs()
-                dir.listFiles()?.forEach { it.delete() }
-                tmp = File(dir, "DouyinFireHelper.apk.tmp")
+            val dir = File(appCtx.cacheDir, "updates")
+            dir.mkdirs()
+            dir.listFiles()?.forEach { it.delete() }
 
-                val conn = URL(release.url).openConnection() as HttpURLConnection
-                conn.connectTimeout = 15000
-                conn.readTimeout = 20000
-                conn.instanceFollowRedirects = true
-                conn.setRequestProperty("Cache-Control", "no-cache")
-                if (conn.responseCode != 200) throw IllegalStateException("下载失败（HTTP ${conn.responseCode}）")
+            val mirrors = buildMirrors(release.url)
+            val won = java.util.concurrent.atomic.AtomicBoolean(false)
+            val progressMap = java.util.concurrent.ConcurrentHashMap<Int, Int>()
+            var winnerFile: File? = null
+            var winnerError: String? = null
+            val errLock = Object()
+            val doneLatch = CountDownLatch(mirrors.size)
+            val pool = Executors.newFixedThreadPool(mirrors.size)
 
-                val total = conn.contentLength.toLong()
-                val digest = MessageDigest.getInstance("SHA-256")
-                var read = 0L
-                var lastPct = -1
-                conn.inputStream.use { input ->
-                    FileOutputStream(tmp).use { out ->
-                        val buf = ByteArray(64 * 1024)
-                        while (true) {
-                            val n = input.read(buf)
-                            if (n <= 0) break
-                            out.write(buf, 0, n)
-                            digest.update(buf, 0, n)
-                            read += n
-                            if (total > 0) {
-                                val pct = (read * 100 / total).toInt().coerceIn(0, 100)
-                                if (pct != lastPct) {
-                                    lastPct = pct
-                                    onProgress(pct)
-                                }
+            fun reportProgress() {
+                val max = progressMap.values.maxOrNull() ?: 0
+                onProgress(max)
+            }
+
+            mirrors.forEachIndexed { index, url ->
+                pool.execute {
+                    val tmp = File(dir, "DouyinFireHelper.apk.route$index.tmp")
+                    try {
+                        downloadToFile(url, tmp, won) { pct ->
+                            progressMap[index] = pct
+                            reportProgress()
+                        }
+                        if (won.get()) return@execute
+                        // 校验：sha256 必须与 latest.json 一致（镜像内容防篡改）
+                        val actual = sha256Of(tmp)
+                        if (release.sha256.isNotBlank() && !actual.equals(release.sha256, ignoreCase = true)) {
+                            tmp.delete()
+                            synchronized(errLock) {
+                                if (winnerError == null) winnerError = "安装包校验失败（sha256 不匹配），已取消"
+                            }
+                            return@execute
+                        }
+                        // 抢占胜利：只有第一条通过的线路能用
+                        if (won.compareAndSet(false, true)) {
+                            val apk = File(dir, "DouyinFireHelper.apk")
+                            if (apk.exists()) apk.delete()
+                            if (tmp.renameTo(apk)) {
+                                winnerFile = apk
+                            } else {
+                                tmp.delete()
+                                synchronized(errLock) { if (winnerError == null) winnerError = "保存安装包失败" }
+                            }
+                        }
+                    } catch (e: Throwable) {
+                        try { tmp.delete() } catch (_: Throwable) { /* 忽略 */ }
+                        if (!won.get()) {
+                            synchronized(errLock) {
+                                if (winnerError == null) winnerError = e.message ?: "下载失败"
+                            }
+                        }
+                    } finally {
+                        doneLatch.countDown()
+                    }
+                }
+            }
+            pool.shutdown()
+            doneLatch.await(10L, TimeUnit.MINUTES)
+
+            if (!won.get()) {
+                val msg = winnerError ?: "所有下载线路均失败，请检查网络"
+                onDone(null, msg)
+            } else {
+                onDone(winnerFile, null)
+            }
+        }.start()
+    }
+
+    /** GitHub 直链 + 国内常见加速镜像前缀 */
+    private fun buildMirrors(url: String): List<String> {
+        val list = mutableListOf(url)
+        if (url.contains("github.com") || url.contains("githubusercontent.com")) {
+            listOf("https://ghfast.top/", "https://gh-proxy.com/").forEach { prefix ->
+                list.add(prefix + url)
+            }
+        }
+        return list
+    }
+
+    private fun sha256Of(file: File): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        file.inputStream().use { input ->
+            val buf = ByteArray(64 * 1024)
+            while (true) {
+                val n = input.read(buf)
+                if (n <= 0) break
+                digest.update(buf, 0, n)
+            }
+        }
+        return digest.digest().joinToString("") { String.format("%02x", it) }
+    }
+
+    /** 单线程下载；winnerFlag 变 true 时立即中止（别的线路先完成了） */
+    private fun downloadToFile(url: String, dest: File, winnerFlag: java.util.concurrent.atomic.AtomicBoolean, onProgress: (Int) -> Unit) {
+        val conn = URL(url).openConnection() as HttpURLConnection
+        try {
+            conn.connectTimeout = 15000
+            conn.readTimeout = 20000
+            conn.instanceFollowRedirects = true
+            conn.setRequestProperty("Cache-Control", "no-cache")
+            if (conn.responseCode != 200) throw IllegalStateException("下载失败（HTTP ${conn.responseCode}）")
+
+            val total = conn.contentLength.toLong()
+            var read = 0L
+            var lastPct = -1
+            conn.inputStream.use { input ->
+                FileOutputStream(dest).use { out ->
+                    val buf = ByteArray(64 * 1024)
+                    while (true) {
+                        if (winnerFlag.get()) return
+                        val n = input.read(buf)
+                        if (n <= 0) break
+                        out.write(buf, 0, n)
+                        read += n
+                        if (total > 0) {
+                            val pct = (read * 100 / total).toInt().coerceIn(0, 100)
+                            if (pct != lastPct) {
+                                lastPct = pct
+                                onProgress(pct)
                             }
                         }
                     }
                 }
-
-                val actual = digest.digest().joinToString("") { String.format("%02x", it) }
-                if (release.sha256.isNotBlank() && !actual.equals(release.sha256, ignoreCase = true)) {
-                    tmp.delete()
-                    onDone(null, "安装包校验失败（sha256 不匹配），已取消")
-                    return@Thread
-                }
-                val apk = File(dir, "DouyinFireHelper.apk")
-                if (apk.exists()) apk.delete()
-                if (!tmp.renameTo(apk)) {
-                    tmp.delete()
-                    onDone(null, "保存安装包失败")
-                    return@Thread
-                }
-                onDone(apk, null)
-            } catch (e: Throwable) {
-                try { tmp?.delete() } catch (_: Throwable) { /* 忽略 */ }
-                onDone(null, e.message ?: "下载失败")
             }
-        }.start()
+            if (!winnerFlag.get() && total > 0 && read < total) {
+                throw IllegalStateException("下载不完整（$read / $total 字节）")
+            }
+        } finally {
+            conn.disconnect()
+        }
     }
 
     // ---------------- 交给系统安装器 ----------------

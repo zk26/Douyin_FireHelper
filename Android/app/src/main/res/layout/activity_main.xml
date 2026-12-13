@@ -249,11 +249,26 @@
                         android:orientation="vertical"
                         android:padding="16dp">
 
-                        <TextView
-                            style="@style/DfhCardTitle"
-                            android:layout_width="wrap_content"
+                        <LinearLayout
+                            android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:text="快捷操作" />
+                            android:gravity="center_vertical"
+                            android:orientation="horizontal">
+
+                            <ImageView
+                                android:layout_width="16dp"
+                                android:layout_height="16dp"
+                                android:contentDescription="@null"
+                                android:src="@drawable/dfh_logo"
+                                android:tint="@color/dfh_primary" />
+
+                            <TextView
+                                style="@style/DfhCardTitle"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:layout_marginStart="8dp"
+                                android:text="快捷操作" />
+                        </LinearLayout>
 
                         <TextView
                             android:id="@+id/btn_engine"
@@ -316,11 +331,26 @@
                         android:orientation="vertical"
                         android:padding="16dp">
 
-                        <TextView
-                            style="@style/DfhCardTitle"
-                            android:layout_width="wrap_content"
+                        <LinearLayout
+                            android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:text="运行概览" />
+                            android:gravity="center_vertical"
+                            android:orientation="horizontal">
+
+                            <ImageView
+                                android:layout_width="16dp"
+                                android:layout_height="16dp"
+                                android:contentDescription="@null"
+                                android:src="@drawable/dfh_logo"
+                                android:tint="@color/dfh_primary" />
+
+                            <TextView
+                                style="@style/DfhCardTitle"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:layout_marginStart="8dp"
+                                android:text="运行概览" />
+                        </LinearLayout>
 
                         <LinearLayout
                             android:layout_width="match_parent"
@@ -431,12 +461,11 @@
                         android:padding="16dp">
 
                         <ImageView
-                            android:layout_width="18dp"
-                            android:layout_height="18dp"
+                            android:layout_width="40dp"
+                            android:layout_height="40dp"
                             android:layout_marginTop="1dp"
                             android:contentDescription="@null"
-                            android:src="@drawable/ic_tip"
-                            android:tint="@color/dfh_warn" />
+                            android:src="@drawable/dfh_mascot" />
 
                         <TextView
                             style="@style/DfhHint"
@@ -555,13 +584,21 @@
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="4dp"
-                            android:text="每行一个昵称，顺序即发送顺序" />
+                            android:text="从好友列表勾选，顺序即发送顺序" />
+
+                        <TextView
+                            android:id="@+id/btn_pick_friends"
+                            style="@style/DfhButtonPrimary"
+                            android:layout_width="match_parent"
+                            android:layout_height="46dp"
+                            android:layout_marginTop="12dp"
+                            android:text="选择好友" />
 
                         <EditText
                             android:id="@+id/users_input"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:layout_marginTop="12dp"
+                            android:layout_marginTop="10dp"
                             android:background="@drawable/bg_input"
                             android:gravity="top"
                             android:hint="用户名1&#10;用户名2"
@@ -578,7 +615,7 @@
                             style="@style/DfhButtonSecondary"
                             android:layout_width="match_parent"
                             android:layout_height="46dp"
-                            android:layout_marginTop="12dp"
+                            android:layout_marginTop="10dp"
                             android:text="从会话列表自动获取" />
                     </LinearLayout>
 

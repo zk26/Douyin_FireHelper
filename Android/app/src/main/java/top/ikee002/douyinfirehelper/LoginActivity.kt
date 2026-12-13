@@ -92,9 +92,42 @@ class LoginActivity : AppCompatActivity() {
 
             override fun onPageFinished(view: WebView, url: String) {
                 checkLogin()
+                centerQrCode(view)
+                // SPA 后续渲染可能重置滚动位置，延迟再校正一轮
+                view.postDelayed({ if (!isFinishing && !done) centerQrCode(view) }, 1500)
+                // 二维码浮层可能在跨域 iframe 里，JS 够不到内部滚动；
+                // 直接把整个页面等比缩小到大致适配屏宽，保证二维码完整可见
+                view.postDelayed({
+                    if (!isFinishing && !done) view.zoomBy(0.55f)
+                }, 2500)
             }
         }
         webView.loadUrl(LOGIN_URL)
+    }
+
+    /**
+     * 桌面版登录页比手机屏宽，二维码浮层初始会偏在左侧被切一半。
+     * 抖音是 SPA，内容在 finish 之后才陆续渲染，所以在页面里开一个短周期
+     * 校正循环：持续禁掉横向溢出并把可横向滚动容器滚到中间，直到宽度适配。
+     */
+    private fun centerQrCode(view: WebView) {
+        view.evaluateJavascript(
+            "(function(){try{" +
+                "var n=0;" +
+                "var t=setInterval(function(){" +
+                "n++;" +
+                "var de=document.documentElement,se=document.scrollingElement||de;" +
+                "if(de)de.style.overflowX='hidden';" +
+                "var w=se?se.clientWidth:0,sw=se?se.scrollWidth:0;" +
+                "if(se&&sw>w+20)se.scrollLeft=(sw-w)/2;" +
+                "var els=document.querySelectorAll('div,section');" +
+                "for(var i=0;i<els.length&&i<200;i++){var el=els[i];" +
+                "if(el.scrollWidth>el.clientWidth+20)el.scrollLeft=(el.scrollWidth-el.clientWidth)/2;}" +
+                "if(n>=6||(w>0&&sw<=w+20)){clearInterval(t);}" +
+                "},500);" +
+            "}catch(e){}})()",
+            null
+        )
     }
 
     private fun checkLogin() {

@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 好友头像占位：淡紫圆底 + 简单人形 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="26dp"
+    android:height="26dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#FFEDE6FF"
+        android:pathData="M12,12m-12,0a12,12 0,1 1,24 0a12,12 0,1 1,-24 0" />
+    <path
+        android:fillColor="#FFB9A8F5"
+        android:pathData="M12,5.5a3.2,3.2 0,1 1,0 6.4a3.2,3.2 0,1 1,0 -6.4zM4.8,19.2c0.9,-3.4 3.8,-5.2 7.2,-5.2s6.3,1.8 7.2,5.2a1,1 0,0 1,-1 1.3H5.8a1,1 0,0 1,-1 -1.3z" />
+</vector>

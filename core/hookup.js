@@ -44,13 +44,30 @@
     var NO_MORE = '[class*="no-more-tip-"]';
     var seen = new Set();
     var users = [];
+    var avatars = {};
 
     function add(name) {
       name = String(name || '').trim();
       if (name && !seen.has(name)) { seen.add(name); users.push(name); }
     }
+    // 名字元素向上找几层就是会话条目，条目里通常带头像 img；抓不到就留空，由 UI 用首字徽章兜底
+    function avatarOf(nameEl) {
+      var p = nameEl;
+      for (var i = 0; i < 5 && p && p !== document.body; i++) {
+        p = p.parentElement;
+        if (!p) break;
+        var img = p.querySelector('img');
+        var src = img && (img.src || img.getAttribute('src') || '');
+        if (src && /^https?:/i.test(src)) return String(src);
+      }
+      return '';
+    }
     function scanVisible() {
-      document.querySelectorAll(ITEM_SEL).forEach(function (el) { add(el.textContent); });
+      document.querySelectorAll(ITEM_SEL).forEach(function (el) {
+        var name = String(el.textContent || '').trim();
+        add(name);
+        if (name && avatars[name] === undefined) avatars[name] = avatarOf(el);
+      });
     }
     function apiUsers() {
       return app && app.chatUsers ? app.chatUsers.slice() : [];
@@ -77,6 +94,7 @@
         targets.forEach(add);
         resolve({
           users: users,
+          avatars: avatars,
           targets: targets,
           source: source,
           domCount: domCount,

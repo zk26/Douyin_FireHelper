@@ -94,6 +94,42 @@ let sendHistory = {};
 let availableUsers = [];
 let selectedTargets = [];
 const friendsState = new Map(); // 账号id -> { available: [], selected: [] }：非当前账号卡片的好友状态
+const avatarStore = new Map();  // 好友名 -> 头像 URL：获取好友时顺带收集，缺失时用首字徽章兜底
+
+function mergeAvatars(avatars) {
+  if (!avatars || typeof avatars !== 'object') return;
+  Object.entries(avatars).forEach(([name, url]) => {
+    if (name && url && !avatarStore.has(name)) avatarStore.set(name, String(url));
+  });
+}
+
+function fallbackAvatar(name) {
+  const b = document.createElement('span');
+  b.className = 'user-avatar user-avatar-fb';
+  b.textContent = [...String(name)][0] || '?';
+  const palette = ['#a78bfa', '#f472b6', '#60a5fa', '#34d399', '#fbbf24'];
+  const hash = [...String(name)].reduce((s, c) => s + (c.codePointAt(0) || 0), 0);
+  b.style.background = palette[hash % palette.length];
+  return b;
+}
+
+function avatarNode(name) {
+  const url = avatarStore.get(name);
+  if (!url) return fallbackAvatar(name);
+  const img = document.createElement('img');
+  img.className = 'user-avatar';
+  img.src = url;
+  img.alt = '';
+  img.loading = 'lazy';
+  img.addEventListener('error', () => img.replaceWith(fallbackAvatar(name)));
+  return img;
+}
+
+/* 勾选结果按获取顺序重排：发送顺序与抖音会话列表一致，手动新增的排最后 */
+function orderSelection(checked, available) {
+  const set = new Set(checked);
+  return available.filter(n => set.has(n)).concat(checked.filter(n => !available.includes(n)));
+}
 let taskAccountId = null;
 let taskTargets = [];
 let taskLoadedConfig = null;
@@ -339,7 +375,8 @@ function autoSaveTargets() {
 }
 
 function syncSelectedFromDom() {
-  selectedTargets = [...els.userCheckList.querySelectorAll('input[type="checkbox"]:checked')].map(cb => cb.value);
+  const checked = [...els.userCheckList.querySelectorAll('input[type="checkbox"]:checked')].map(cb => cb.value);
+  selectedTargets = orderSelection(checked, availableUsers);
   updateUserCount();
   autoSaveTargets();
 }
@@ -384,7 +421,8 @@ function syncCardSelection(id) {
   const card = cardEl(id);
   const st = friendsState.get(id);
   if (!card || !st) return;
-  st.selected = [...card.querySelectorAll('.user-check-list input[type="checkbox"]:checked')].map(cb => cb.value);
+  const checked = [...card.querySelectorAll('.user-check-list input[type="checkbox"]:checked')].map(cb => cb.value);
+  st.selected = orderSelection(checked, st.available);
   renderFriendsList(id);
   saveConfig({ targetUsernames: st.selected.join('\n') }, undefined, id);
 }
@@ -409,6 +447,7 @@ async function fetchUsers(target, silent = false) {
         return null;
       }
       availableUsers = r.users.slice();
+      mergeAvatars(r.avatars);
       if (Array.isArray(r.targets) && r.targets.length && !selectedTargets.length) selectedTargets = r.targets.slice();
       renderUserList();
       await validateTargetCount();
@@ -440,6 +479,7 @@ async function fetchUsers(target, silent = false) {
       return null;
     }
     st.available = r.users.slice();
+    mergeAvatars(r.avatars);
     if (Array.isArray(r.targets) && r.targets.length && !st.selected.length) st.selected = r.targets.slice();
     renderFriendsList(id);
     if (!silent) {
@@ -642,7 +682,7 @@ function renderFriendsListInto(listEl, countEl, available, selected) {
       cb.checked = selected.includes(name);
       const span = document.createElement('span');
       span.textContent = name;
-      label.append(cb, span);
+      label.append(cb, avatarNode(name), span);
       listEl.appendChild(label);
     });
   }

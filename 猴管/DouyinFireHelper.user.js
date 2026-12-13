@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         续火花助手
 // @namespace    http://tampermonkey.net/
-// @version      5.3.20
+// @version      5.3.21
 // @updateURL    https://gcore.jsdelivr.net/gh/zk26/Douyin_FireHelper@main/update/DouyinFireHelper.meta.js
 // @downloadURL  https://gcore.jsdelivr.net/gh/zk26/Douyin_FireHelper@main/DouyinFireHelper.user.js
 // @description  每天自动发送续火消息，支持多用户、火花天数识别、自动重试、后端回调、历史日志。
@@ -694,6 +694,19 @@
                      this.#dom.$('[class*="RightPanelHeadertitle"]') ||
                      this.#dom.$('[class*="RightPanel"] [class*="title"]');
       if (header) texts.push(header.innerText || header.textContent || '');
+
+      // 兜底：扫聊天头部区域的叶子节点。火花图标与数字常拆成独立节点，
+      // 不在这几个已知类名里，只扫头部可避免把消息列表里的数字（时间、天数）误当成火花。
+      const head = this.#dom.$('.RightPanelHeader') ||
+                   this.#dom.$('[class*="RightPanelHeader"]') ||
+                   this.#dom.$('[class*="RightPanel"] [class*="Header"]');
+      if (head) {
+        for (const el of head.querySelectorAll('span, div, p, em, b')) {
+          if (el.children && el.children.length) continue;
+          const t = String(el.textContent || '').trim();
+          if (t && t.length <= 16) texts.push(t);
+        }
+      }
       if (!texts.length) return { days: 0, reignite: null, expiring: null };
 
       // 重燃 / 即将消失优先，避免把 1/3 误判成 1 天
@@ -701,11 +714,12 @@
         const r = this.#parseStreak(text);
         if (r.reignite || r.expiring) return r;
       }
+      let best = { days: 0, reignite: null, expiring: null };
       for (const text of texts) {
         const r = this.#parseStreak(text);
-        if (r.days > 0) return r;
+        if (r.days > best.days) best = r;
       }
-      return { days: 0, reignite: null, expiring: null };
+      return best;
     }
 
     /** 等待右侧面板更新为目标用户后再读取火花状态 */
@@ -722,7 +736,15 @@
           return title.includes(target) || target.includes(title);
         }, { timeout, interval: 300 });
       } catch (_) { /* 超时也继续读取 */ }
-      return this.readFireDays();
+      // 标题切换后火花数字往往还要一拍才渲染：给几次机会再放弃，
+      // 否则会出现“有的用户能读到天数、有的读不到”的随机现象
+      let last = { days: 0, reignite: null, expiring: null };
+      for (let i = 0; i < 4; i++) {
+        last = this.readFireDays();
+        if (last.days > 0 || last.reignite || last.expiring) return last;
+        await Utils.sleep(i === 0 ? 600 : 380);
+      }
+      return last;
     }
 
     /** 解析火花状态：正常天数 / 重燃中 X/Y / X天后消失 */
@@ -743,7 +765,10 @@
       const daysMatch = t.match(/(\d+)\s*天/) ||
                         t.match(/火花[^\d]{0,6}(\d+)/) ||
                         t.match(/🔥\s*(\d+)/) ||
-                        t.match(/(\d+)/);
+                        // 叶子节点常见「数字单独成节点」：只接受纯数字或很短的文本，
+                        // 避免把「2 小时前在线」这类内容误读成火花天数
+                        (/^\d{1,5}$/.test(t) ? t.match(/^(\d{1,5})$/) :
+                          (t.length <= 10 ? t.match(/(\d{1,5})(?!\s*(?:小时|分钟|秒|分|时|刻))/) : null));
       const days = daysMatch ? parseInt(daysMatch[1], 10) : 0;
       return { days: isNaN(days) ? 0 : days, reignite: null, expiring: null };
     }

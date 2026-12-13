@@ -29,7 +29,7 @@ object Updater {
 
     private const val TIMEOUT_MS = 2500
     private const val PREFS = "dfh_prefs"
-    private const val KEY_LAST_CHECK = "last_update_check"
+    private const val KEY_DISMISSED = "update_dismissed"
 
     /** 更新源，与 scripts/update-config.mjs 的 FEEDS 保持一致（Gitee 为国内保底源） */
     private val FEEDS = listOf(
@@ -97,15 +97,15 @@ object Updater {
         )
     }
 
-    /** 今天是否已经自动检查过（每天最多一次，避免新增轮询） */
-    fun shouldAutoCheck(ctx: Context): Boolean {
+    /** 用户当天点过「稍后」的版本：同一版本当天不再弹窗打扰，隔天或换新版本会重新提醒 */
+    fun isDismissedToday(ctx: Context, version: String): Boolean {
         val today = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
-        return prefs(ctx).getString(KEY_LAST_CHECK, "") != today
+        return prefs(ctx).getString(KEY_DISMISSED, "") == "$version|$today"
     }
 
-    fun markChecked(ctx: Context) {
+    fun markDismissed(ctx: Context, version: String) {
         val today = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
-        prefs(ctx).edit().putString(KEY_LAST_CHECK, today).apply()
+        prefs(ctx).edit().putString(KEY_DISMISSED, "$version|$today").apply()
     }
 
     // ---------------- 下载安装包 ----------------

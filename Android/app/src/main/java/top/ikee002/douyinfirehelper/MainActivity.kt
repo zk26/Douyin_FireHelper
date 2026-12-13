@@ -14,6 +14,7 @@ import android.os.Looper
 import android.text.Spannable
 import android.text.SpannableStringBuilder
 import android.text.style.ForegroundColorSpan
+import android.text.style.StyleSpan
 import android.view.View
 import android.view.animation.PathInterpolator
 import android.widget.CheckBox
@@ -383,19 +384,19 @@ class MainActivity : AppCompatActivity() {
     }
 
     // ---------------- 自动更新 ----------------
-    /** 启动时每天自动检查一次（不新增轮询定时器），有新版才弹窗 */
+    /** 每次进入应用都检查一次：发现新版本立即弹窗提醒 */
     private fun autoCheckUpdateIfNeeded() {
-        if (!Updater.shouldAutoCheck(this)) return
-        Updater.markChecked(this)
         Updater.check(this) { result ->
             runOnUiThread {
                 if (isFinishing || isDestroyed) return@runOnUiThread
                 val latest = result.latest
                 when {
-                    latest == null -> updateStatus.text = "检查更新失败 · 可稍后手动重试"
+                    // 自动检查失败保持静默，避免断网时每次启动都报错
+                    latest == null -> Unit
                     result.newer -> {
                         updateStatus.text = "发现新版本 v${latest.version}"
-                        promptUpdate(latest)
+                        // 同一版本当天点过「稍后」不再重复打扰，隔天或出新版本会重新提醒
+                        if (!Updater.isDismissedToday(this, latest.version)) promptUpdate(latest)
                     }
                     else -> updateStatus.text = "已是最新版本 v${versionName()}"
                 }
@@ -428,18 +429,57 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    /** 版本对比文案：v本地 → v最新，箭头弱化、新版主色加粗 */
+    private fun versionCompare(local: String, remote: String): CharSequence {
+        val sb = SpannableStringBuilder()
+        sb.append("v$local")
+        val arrowStart = sb.length
+        sb.append("  →  ")
+        sb.setSpan(
+            ForegroundColorSpan(color(R.color.dfh_text_mute)),
+            arrowStart, sb.length, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE
+        )
+        val newStart = sb.length
+        sb.append("v$remote")
+        sb.setSpan(ForegroundColorSpan(color(R.color.dfh_primary)), newStart, sb.length, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
+        sb.setSpan(StyleSpan(Typeface.BOLD), newStart, sb.length, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
+        return sb
+    }
+
+    /** 把 latest.json 里带 Markdown 的更新说明整理成纯文本条目（去 ** / 反引号 / 列表符号） */
+    private fun cleanChangelog(raw: String): CharSequence {
+        val items = raw.lines()
+            .map { it.trim() }
+            .map { it.replace(Regex("^[-*+·•]\\s*"), "") }
+            .map { it.replace(Regex("^#+\\s*"), "") }
+            .map { it.replace("**", "").replace("__", "").replace("`", "") }
+            .filter { it.isNotEmpty() }
+            .take(8)
+        if (items.isEmpty()) return "本次更新包含若干改进与修复。"
+        val sb = SpannableStringBuilder()
+        items.forEachIndexed { index, item ->
+            if (index > 0) sb.append("\n")
+            val start = sb.length
+            sb.append("•  ")
+            sb.setSpan(
+                ForegroundColorSpan(color(R.color.dfh_primary)),
+                start, sb.length, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE
+            )
+            sb.append(item)
+        }
+        return sb
+    }
+
     private fun promptUpdate(release: Updater.Release) {
         val view = layoutInflater.inflate(R.layout.dialog_update, null)
-        view.findViewById<TextView>(R.id.update_badge).text = "v${release.version}"
-        val detail = release.changelog.lines()
-            .map { it.trim() }
-            .filter { it.isNotEmpty() }
-            .take(10)
-            .joinToString("\n") { line ->
-                if (line.startsWith("·") || line.startsWith("-")) line else "· $line"
-            }
-        view.findViewById<TextView>(R.id.update_changelog).text =
-            if (detail.isBlank()) "本次更新包含若干改进与修复。" else detail
+        // 版本对比：v本地 → v最新（最新版主色加粗，一眼看出要升到哪版）
+        val versionLine = view.findViewById<TextView>(R.id.update_version_line)
+        versionLine.text = versionCompare(versionName(), release.version)
+
+        val changelog = view.findViewById<TextView>(R.id.update_changelog)
+        changelog.text = cleanChangelog(release.changelog)
+        // 条目多时可滚动查看，避免长内容把弹窗撑太高
+        changelog.movementMethod = android.text.method.ScrollingMovementMethod.getInstance()
 
         val choices = view.findViewById<View>(R.id.update_choices)
         val progressBox = view.findViewById<View>(R.id.update_progress_box)
@@ -452,6 +492,8 @@ class MainActivity : AppCompatActivity() {
 
         view.findViewById<View>(R.id.btn_update_later).setOnClickListener {
             dialog.dismiss()
+            // 同一版本当天不再重复弹窗，隔天或出新版本会再次提醒
+            Updater.markDismissed(this, release.version)
             updateStatus.text = "发现新版本 v${release.version} · 已推迟"
         }
         view.findViewById<View>(R.id.btn_update_now).setOnClickListener {

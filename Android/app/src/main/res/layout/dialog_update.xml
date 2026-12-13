@@ -1,60 +1,97 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 应用内更新弹窗：玻璃卡片 + 版本徽章 + 更新内容 + 下载进度 -->
+<!-- 应用内更新弹窗：图标 + 标题 + 版本对比 + 更新内容块 + 下载进度 + 双按钮 -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:background="@drawable/bg_dialog"
     android:orientation="vertical"
-    android:paddingStart="20dp"
-    android:paddingTop="20dp"
-    android:paddingEnd="20dp"
-    android:paddingBottom="16dp">
+    android:paddingStart="22dp"
+    android:paddingTop="22dp"
+    android:paddingEnd="22dp"
+    android:paddingBottom="18dp">
 
-    <!-- 标题行：标题 + 版本徽章 -->
+    <!-- 头部：应用图标 + 标题 + 版本号对比 -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:gravity="center_vertical"
         android:orientation="horizontal">
 
-        <TextView
-            style="@style/DfhCardTitle"
+        <FrameLayout
+            android:layout_width="50dp"
+            android:layout_height="50dp"
+            android:background="@drawable/bg_icon_frame">
+
+            <ImageView
+                android:layout_width="32dp"
+                android:layout_height="32dp"
+                android:layout_gravity="center"
+                android:contentDescription="@string/app_name"
+                android:src="@drawable/dfh_logo" />
+        </FrameLayout>
+
+        <LinearLayout
             android:layout_width="0dp"
             android:layout_height="wrap_content"
+            android:layout_marginStart="14dp"
             android:layout_weight="1"
-            android:text="发现新版本" />
+            android:orientation="vertical">
 
-        <TextView
-            android:id="@+id/update_badge"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:background="@drawable/bg_pill_hero"
-            android:paddingStart="12dp"
-            android:paddingTop="4dp"
-            android:paddingEnd="12dp"
-            android:paddingBottom="4dp"
-            android:text="v0.0.0"
-            android:textColor="#FFFFFFFF"
-            android:textSize="12sp"
-            android:textStyle="bold" />
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="发现新版本"
+                android:textColor="@color/dfh_text"
+                android:textSize="18sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/update_version_line"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:text="v0.0.0  →  v0.0.0"
+                android:textColor="@color/dfh_text_dim"
+                android:textSize="12sp" />
+        </LinearLayout>
     </LinearLayout>
 
-    <!-- 更新内容 -->
-    <TextView
-        android:id="@+id/update_changelog"
-        style="@style/DfhBody"
+    <!-- 更新内容块 -->
+    <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="12dp"
-        android:maxLines="10"
-        android:scrollbars="vertical"
-        android:textColor="@color/dfh_text_dim" />
+        android:layout_marginTop="18dp"
+        android:background="@drawable/bg_inset"
+        android:orientation="vertical"
+        android:padding="14dp">
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:letterSpacing="0.08"
+            android:text="更新内容"
+            android:textColor="@color/dfh_text_mute"
+            android:textSize="11sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/update_changelog"
+            style="@style/DfhBody"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:lineSpacingExtra="5dp"
+            android:maxLines="12"
+            android:scrollbars="vertical"
+            android:textColor="@color/dfh_text_dim" />
+    </LinearLayout>
 
     <!-- 下载进度（下载时显示） -->
     <LinearLayout
         android:id="@+id/update_progress_box"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
+        android:layout_marginTop="14dp"
         android:orientation="vertical"
         android:visibility="gone">
 
@@ -63,7 +100,6 @@
             style="?android:attr/progressBarStyleHorizontal"
             android:layout_width="match_parent"
             android:layout_height="8dp"
-            android:layout_marginTop="14dp"
             android:progressDrawable="@drawable/progress_update" />
 
         <TextView
@@ -81,14 +117,14 @@
         android:id="@+id/update_choices"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="16dp"
+        android:layout_marginTop="18dp"
         android:orientation="horizontal">
 
         <TextView
             android:id="@+id/btn_update_later"
             style="@style/DfhButtonSecondary"
             android:layout_width="0dp"
-            android:layout_height="42dp"
+            android:layout_height="44dp"
             android:layout_weight="1"
             android:text="稍后" />
 
@@ -96,9 +132,9 @@
             android:id="@+id/btn_update_now"
             style="@style/DfhButtonPrimary"
             android:layout_width="0dp"
-            android:layout_height="42dp"
+            android:layout_height="44dp"
             android:layout_marginStart="10dp"
-            android:layout_weight="1.4"
+            android:layout_weight="1.5"
             android:text="立即更新" />
     </LinearLayout>
 </LinearLayout>

@@ -1,16 +1,16 @@
 {
-  "version": "5.3.22",
-  "changelog": "- **手机端界面整体重做**：主框架拆分为概览 / 配置 / 日志 / 关于四个独立页面，统一「图标徽章 + 标题」分区头、圆角玻璃卡片与 4dp 间距刻度；概览页改为状态主卡 + 图标化快捷操作 + 2×2 运行数据磁贴，配置页分区卡片化，日志页改用内嵌圆角日志面板，关于页换成品牌卡 + 可点击链接行\n- **顶栏与细节美化**：左上角 LOGO 去掉圆形气泡，主按钮加入火苗图标，快捷操作图标统一主题色；吉祥物背后增加暖色柔光，提示卡改为淡紫洗色玻璃底\n- **底部导航更清晰**：悬浮玻璃胶囊增加磨砂底，避免下方页面文字透上来干扰导航文字\n- **修复手机端扫码登录页**：登录页改成玻璃外框，并重写桌面版登录页的宽度校正逻辑，二维码不再被裁切、页面完整适配手机屏",
+  "version": "5.3.23",
+  "changelog": "- **概览页支持下拉刷新**：集成 SmartRefreshLayout（来自 G:\\SKILL\\Android 的开源 UI 库），在概览页下拉即可手动同步引擎快照；刷新头采用透明底 + 主题色，与液态玻璃风格一致\n- 概览页 `page_overview` 升级为 SmartRefreshLayout 容器，页面切换动画与 63 个视图绑定不受影响",
   "userscript": {
     "meta": "https://gcore.jsdelivr.net/gh/zk26/Douyin_FireHelper@main/update/DouyinFireHelper.meta.js",
     "install": "https://gcore.jsdelivr.net/gh/zk26/Douyin_FireHelper@main/DouyinFireHelper.user.js"
   },
   "android": {
-    "url": "https://github.com/zk26/Douyin_FireHelper/releases/download/v5.3.22/DouyinFireHelper.apk",
+    "url": "https://github.com/zk26/Douyin_FireHelper/releases",
     "sha256": "1c8ba85f6987b683f08c336bce920e43fc3696217cec3df7bd7d907f485fc51b"
   },
   "windows": {
-    "url": "https://github.com/zk26/Douyin_FireHelper/releases/download/v5.3.22/DouyinFireHelper.exe",
+    "url": "https://github.com/zk26/Douyin_FireHelper/releases",
     "sha256": "af81a011e1e9080ceebfc9fe23f0a77c85f5532475052f52076355702ee4b1ae"
   }
 }

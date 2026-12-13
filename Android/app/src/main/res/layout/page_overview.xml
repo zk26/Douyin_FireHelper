@@ -1,11 +1,19 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 概览页：状态主卡 + 快捷操作 + 运行数据 + 小提示 -->
-<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+<!-- 概览页：支持下拉刷新（SmartRefreshLayout）→ 状态主卡 + 快捷操作 + 运行数据 + 小提示 -->
+<com.scwang.smart.refresh.layout.SmartRefreshLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/page_overview"
     android:layout_width="match_parent"
-    android:layout_height="match_parent"
-    android:fillViewport="true"
-    android:scrollbars="none">
+    android:layout_height="match_parent">
+
+    <com.scwang.smart.refresh.header.ClassicsHeader
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content" />
+
+    <ScrollView
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:fillViewport="true"
+        android:scrollbars="none">
 
     <LinearLayout
         android:layout_width="match_parent"
@@ -492,4 +500,5 @@
             android:gravity="center"
             android:text="v5.3.22" />
     </LinearLayout>
-</ScrollView>
+    </ScrollView>
+</com.scwang.smart.refresh.layout.SmartRefreshLayout>

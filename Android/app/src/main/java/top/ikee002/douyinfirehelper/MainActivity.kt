@@ -33,6 +33,7 @@ import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
+import com.scwang.smart.refresh.layout.SmartRefreshLayout
 import org.json.JSONArray
 import org.json.JSONObject
 import java.text.SimpleDateFormat
@@ -239,6 +240,22 @@ class MainActivity : AppCompatActivity() {
         navConfig.setOnClickListener { selectTab(1) }
         navLog.setOnClickListener { selectTab(2) }
         navAbout.setOnClickListener { selectTab(3) }
+
+        // 概览页下拉刷新：手动拉一下立刻同步引擎快照；头部透明底贴合玻璃风
+        (pageOverview as? SmartRefreshLayout)?.let { refresh ->
+            refresh.setEnableLoadMore(false)
+            refresh.setPrimaryColorsId(
+                android.R.color.transparent,
+                R.color.dfh_primary,
+                R.color.dfh_text_dim,
+                R.color.dfh_text_mute
+            )
+            refresh.setOnRefreshListener {
+                refreshSnapshot()
+                log("INFO", "已手动刷新概览数据")
+                refresh.finishRefresh(1200)
+            }
+        }
 
         findViewById<View>(R.id.btn_homepage).setOnClickListener { openUrl("https://www.ikee002.top/") }
         findViewById<View>(R.id.btn_opensource).setOnClickListener { openUrl("https://github.com/zk26/Douyin_FireHelper") }

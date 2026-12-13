@@ -1,16 +1,16 @@
 {
-  "version": "5.3.19",
-  "changelog": "- **修复好友头像抓到火花标记**：会话条目里除头像外还有火花/等级/勋章等小图标，此前直接取第一个 img 会抓错。现按尺寸（<24px 排除）、类名与地址关键词（flame/spark/fire/badge 等排除）、avatar 类名优先打分挑选，并支持 background-image 形式的头像\n- **修复手机端好友弹窗没有背景**：弹窗窗口背景被设成透明导致整个对话框悬空，现铺不透明卡片底，并按内容自适应高度（短列表不留空白、长列表滚动）\n- 更新弹窗同样补上卡片底色，不再透出背后页面\n- 好友弹窗默认勾选改为「沿用上次选择」：首次打开全部不勾，由用户自己挑",
+  "version": "5.3.20",
+  "changelog": "- **修复启动即自动群发**：此前只要当天发送时间点（默认 00:01）已过，一打开应用就会立刻补发一轮。现在改为只在「检查时正好跨过发送时间点」才自动触发，当天已过的时间点不再补发；想立刻发送请点「立即发送」按钮\n- **修复发送失败「聊天窗口未打开」**：点击搜索结果行原先只派发 click 事件，抖音的 React 组件依赖完整指针序列，点击常被吞掉。现改为 pointerdown → mousedown → pointerup → mouseup → click 完整序列，并在首次未打开聊天时自动换落点再点一次\n- 双端同步（Android 内嵌脚本与 Windows 猴管副本）",
   "userscript": {
     "meta": "https://gcore.jsdelivr.net/gh/zk26/Douyin_FireHelper@main/update/DouyinFireHelper.meta.js",
     "install": "https://gcore.jsdelivr.net/gh/zk26/Douyin_FireHelper@main/DouyinFireHelper.user.js"
   },
   "android": {
-    "url": "https://github.com/zk26/Douyin_FireHelper/releases/download/v5.3.19/DouyinFireHelper.apk",
-    "sha256": "2841ed5fd3210ccd952a478fac75b4f4a25ffc0ee199c675e7dd914e81433237"
+    "url": "https://github.com/zk26/Douyin_FireHelper/releases/download/v5.3.20/DouyinFireHelper.apk",
+    "sha256": "6395bf35d58b3c8e78b6a550ea8d8b6769fb1bd477e6d800adf47c5d9ed532bc"
   },
   "windows": {
-    "url": "https://github.com/zk26/Douyin_FireHelper/releases/download/v5.3.19/DouyinFireHelper.exe",
-    "sha256": "96580ac7dc812e95c555805b0e9dba51f64b87cee0b6d455e0028d0387ada2b2"
+    "url": "https://github.com/zk26/Douyin_FireHelper/releases/download/v5.3.20/DouyinFireHelper.exe",
+    "sha256": "ec09dac2739b74d5c813a1fbbc7c04995453165d140e160060ac2168d3b2b232"
   }
 }

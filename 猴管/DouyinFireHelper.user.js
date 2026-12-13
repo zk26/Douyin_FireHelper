@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         续火花助手
 // @namespace    http://tampermonkey.net/
-// @version      5.3.19
+// @version      5.3.20
 // @updateURL    https://gcore.jsdelivr.net/gh/zk26/Douyin_FireHelper@main/update/DouyinFireHelper.meta.js
 // @downloadURL  https://gcore.jsdelivr.net/gh/zk26/Douyin_FireHelper@main/DouyinFireHelper.user.js
 // @description  每天自动发送续火消息，支持多用户、火花天数识别、自动重试、后端回调、历史日志。
@@ -230,6 +230,33 @@
       } catch (_) { return false; }
     }
 
+    /**
+     * 真实指针点击：按 pointerover→down→up→click 完整序列派发。
+     * 抖音搜索结果行等 React 组件依赖指针序列，只发 click 会被吞掉（点了没反应、聊天窗口不打开）。
+     */
+    clickReal(el) {
+      if (!el) return false;
+      try { el.scrollIntoView && el.scrollIntoView({ block: 'center', inline: 'center' }); } catch (_) {}
+      let cx = 0, cy = 0;
+      try { const r = el.getBoundingClientRect(); cx = r.left + r.width / 2; cy = r.top + r.height / 2; } catch (_) {}
+      const base = { bubbles: true, cancelable: true, view: document.defaultView, clientX: cx, clientY: cy, button: 0 };
+      const pointer = (type, extra) => {
+        try {
+          if (typeof PointerEvent === 'function') el.dispatchEvent(new PointerEvent(type, Object.assign({}, base, { pointerId: 1, pointerType: 'mouse', isPrimary: true }, extra)));
+        } catch (_) { /* 环境不支持 PointerEvent 时忽略 */ }
+      };
+      const mouse = (type, buttons) => {
+        try { el.dispatchEvent(new MouseEvent(type, Object.assign({}, base, { buttons }))); } catch (_) { /* ignore */ }
+      };
+      pointer('pointerover', { buttons: 0 }); mouse('mouseover', 0);
+      pointer('pointerdown', { buttons: 1 }); mouse('mousedown', 1);
+      try { el.focus && el.focus(); } catch (_) {}
+      pointer('pointerup', { buttons: 0 }); mouse('mouseup', 0);
+      const ok = this.click(el);
+      pointer('pointerout', { buttons: 0 }); mouse('mouseout', 0);
+      return ok;
+    }
+
     /** 键盘事件 */
     keyEvent(el, type, key, opts = {}) {
       el.dispatchEvent(new KeyboardEvent(type, { key, code: key === 'Enter' ? 'Enter' : '', keyCode: 13, which: 13, shiftKey: !!opts.shiftKey, bubbles: true, cancelable: true, composed: true }));
@@ -407,16 +434,16 @@
           const itemBtn = this.#findButtonInResult(item);
           if (itemBtn) {
             this.#log.info('已点击「发消息」按钮');
-            itemBtn.focus(); await Utils.sleep(50); this.#dom.click(itemBtn);
+            itemBtn.focus(); await Utils.sleep(50); this.#dom.clickReal(itemBtn);
           } else {
             this.#log.info('已点击搜索结果行');
-            this.#dom.click(item);
+            this.#dom.clickReal(item);
           }
         } else {
           const btn = await this.#findChatBtn(3000);
           if (btn) {
             this.#log.info('已点击聊天入口按钮');
-            btn.focus(); await Utils.sleep(50); this.#dom.click(btn);
+            btn.focus(); await Utils.sleep(50); this.#dom.clickReal(btn);
           } else {
             const candidates = this.#dom.$$('[class*="SearchPanelitem"], [class*="search-result"], [class*="SearchResult"], [class*="item"], [class*="Item"]').filter(el => this.#isVisible(el));
             const sample = candidates.slice(0, 5).map(el => String(el.className || el.tagName).slice(0, 80)).join(' | ');
@@ -427,7 +454,16 @@
         }
 
         // P0: 等待编辑器真正出现，而非固定 sleep
-        const editorReady = await this.#waitForChatReady(8000);
+        let editorReady = await this.#waitForChatReady(4000);
+        if (!editorReady) {
+          // 首次点击可能被页面遮罩/异步渲染吞掉，换一个落点再点一次（发消息按钮优先，其次结果行）
+          const again = (item && (this.#findButtonInResult(item) || item)) || await this.#findChatBtn(1500);
+          if (again) {
+            this.#log.warn('聊天窗口未就绪，再次点击结果');
+            this.#dom.clickReal(again);
+            editorReady = await this.#waitForChatReady(6000);
+          }
+        }
         if (!editorReady) {
           this.#log.warn('聊天窗口未就绪');
           return { ok: false, error: '聊天窗口未打开', warmup: attempt === 0 };
@@ -977,12 +1013,15 @@
   // ============================================================
   class Scheduler {
     #app; #cfg; #log;
-    #autoTmr = null; #cdTmr = null; #next = null; #ready = false; #lastFireDate = null;
+    #autoTmr = null; #cdTmr = null; #next = null; #ready = false; #lastFireDate = null; #lastCheckAt = 0;
     constructor(app) { this.#app = app; this.#cfg = app.config; this.#log = app.logger; }
     get nextTime() { return this.#next; }
     get ready() { return this.#ready; }
     start() {
       const d = this.#cfg.data.initialDelay || 0;
+      // 启动时把「上次检查时刻」记为当前时间：今天已过去的发送时间点不再补发，
+      // 避免一打开应用就自动群发；要立即发送请由用户手动点「立即发送」
+      this.#lastCheckAt = Date.now();
       if (d > 0) { this.#log.info(`等待 ${d}s`); setTimeout(() => { this.#ready = true; this.#log.info('初始延迟结束'); this.#startAuto(); }, d * 1000); }
       else { this.#ready = true; this.#startAuto(); }
       this.#next = this.#calcNext(); this.#startCD(this.#next);
@@ -993,6 +1032,8 @@
     check() { this.#check(); }
     #startAuto() { clearInterval(this.#autoTmr); this.#autoTmr = setInterval(() => this.#check(), 15000); this.#check(); }
     #check() {
+      const prevCheck = this.#lastCheckAt;
+      this.#lastCheckAt = Date.now();
       if (!this.#ready || this.#app.paused || !this.#app.autoSendEnabled || this.#app.fsm.state !== 'Idle') return;
       const t = Utils.today();
       if (this.#app.stats.date !== t) { this.#log.info('新的一天'); this.#app.resetDay(); }
@@ -1001,10 +1042,26 @@
       if (this.#app.parsedUsers.every(u => this.#app.stats.isSent(u) || this.#app.retry.failed(u))) { this.#app.checkDone(); return; }
       // 同一天只触发一次，避免 15 秒轮询反复“发送时间到”
       if (this.#lastFireDate === t) return;
-      if (this.#shouldSend()) { this.#lastFireDate = t; this.#log.info('发送时间到'); this.#app.startSend(); }
+      if (this.#shouldSend(prevCheck)) { this.#lastFireDate = t; this.#log.info('发送时间到'); this.#app.startSend(); }
     }
-    #shouldSend() { const c = this.#cfg.data; return c.sendTimeRandom ? this.#inRange(c.sendTimeRangeStart, c.sendTimeRangeEnd) : this.#past(c.sendTime); }
-    #past(ts) { const { h, m, s } = Utils.tp(ts); const n = new Date(); return n.getHours() > h || (n.getHours() === h && (n.getMinutes() > m || (n.getMinutes() === m && n.getSeconds() >= s))); }
+    /**
+     * 只在「本次检查跨过发送时间点」时才发送。
+     * 之前在启动时若当天时间点已过会立即补发，导致一开应用就自动群发；
+     * 现在昨天/更早的时间点不会被补，跨点那一瞬间才会触发。
+     */
+    #shouldSend(prevCheck) {
+      const c = this.#cfg.data;
+      const now = new Date();
+      if (c.sendTimeRandom) {
+        if (!this.#inRange(c.sendTimeRangeStart, c.sendTimeRangeEnd)) return false;
+        const { h, m } = Utils.tp(c.sendTimeRangeStart);
+        const t = new Date(now); t.setHours(h, m, 0, 0);
+        return prevCheck < t.getTime();
+      }
+      const { h, m, s } = Utils.tp(c.sendTime);
+      const t = new Date(now); t.setHours(h, m, s, 0);
+      return now >= t && prevCheck < t.getTime();
+    }
     #inRange(a, b) { const { h: sh, m: sm } = Utils.tp(a); const { h: eh, m: em } = Utils.tp(b); const n = new Date().getHours() * 60 + new Date().getMinutes(); const s = sh * 60 + sm, e = eh * 60 + em; return e > s ? (n >= s && n <= e) : (n >= s || n <= e); }
     #calcNext() {
       const c = this.#cfg.data; const now = new Date();

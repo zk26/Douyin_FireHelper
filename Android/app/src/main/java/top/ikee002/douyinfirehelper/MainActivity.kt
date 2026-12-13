@@ -967,7 +967,7 @@ class MainActivity : AppCompatActivity() {
             layoutParams = LinearLayout.LayoutParams(size, size).apply { marginStart = dp(2) }
             setBackgroundResource(R.drawable.bg_avatar)
             clipToOutline = true
-            setImageResource(R.drawable.ic_avatar_placeholder)
+            setImageBitmap(badgeAvatar(friend.name))
             if (friend.avatar.isNotBlank()) loadAvatar(friend.avatar, this)
         }
         val name = TextView(this).apply {
@@ -1104,8 +1104,32 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun loadAvatar(url: String, view: ImageView) {
-        val cached = synchronized(avatarCache) { avatarCache[url] }
+    /** 默认头像：纯色圆底 + 名字首字，颜色按名字哈希从固定调色板取（与电脑端同色系、同名稳定） */
+    private val badgeCache = HashMap<String, android.graphics.Bitmap>()
+    private fun badgeAvatar(name: String): android.graphics.Bitmap {
+        synchronized(badgeCache) { badgeCache[name]?.let { return it } }
+        val size = 96
+        val bmp = android.graphics.Bitmap.createBitmap(size, size, android.graphics.Bitmap.Config.ARGB_8888)
+        val canvas = android.graphics.Canvas(bmp)
+        val palette = listOf(0xFFA78BFA.toInt(), 0xFFF472B6.toInt(), 0xFF60A5FA.toInt(), 0xFF34D399.toInt(), 0xFFFBBF24.toInt())
+        val hash = name.sumOf { it.code }
+        canvas.drawCircle(
+            size / 2f, size / 2f, size / 2f,
+            android.graphics.Paint().apply { color = palette[hash % palette.size]; isAntiAlias = true }
+        )
+        val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            color = 0xFFFFFFFF.toInt()
+            textSize = size * 0.45f
+            textAlign = android.graphics.Paint.Align.CENTER
+            isFakeBoldText = true
+        }
+        val first = String(charArrayOf(name.firstOrNull() ?: '?'))
+        canvas.drawText(first, size / 2f, size / 2f - (paint.descent() + paint.ascent()) / 2f, paint)
+        synchronized(badgeCache) { badgeCache[name] = bmp }
+        return bmp
+    }
+
+    private fun loadAvatar(url: String, view: ImageView) {        val cached = synchronized(avatarCache) { avatarCache[url] }
         if (cached != null) {
             view.setImageBitmap(cached)
             return

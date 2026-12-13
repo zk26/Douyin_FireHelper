@@ -573,9 +573,14 @@ function downloadUpdateFile(url, dest, onProgress) {
           const total = Number(res.headers['content-length']) || 0;
           let received = 0;
           const out = fs.createWriteStream(dest);
+          // onProgress 返回 false 表示外部要求中止本次下载
           res.on('data', (c) => {
             received += c.length;
-            try { onProgress(received, total); } catch (_) { /* 忽略 */ }
+            try {
+              if (onProgress(received, total) === false) {
+                try { req.destroy(new Error('已取消下载')); } catch (_) { /* 忽略 */ }
+              }
+            } catch (_) { /* 忽略 */ }
           });
           // 必须把响应体写入文件：只计数不写盘会让文件 0 字节且写流永不结束（进度停在 100% 卡死）
           res.pipe(out);
@@ -656,6 +661,9 @@ function probeNodeSpeed(url, depth = 0) {
   });
 }
 
+/** 下载中止标志：「取消下载」时置位，当前线路立即中断，applyUpdate 复位 */
+const updateAbort = { cancelled: false };
+
 /**
  * 便携版更新流程（先选节点、再下载、完成后替换重启）：
  *   1) probe 阶段：并发测速所有线路（128KB 探测），按耗时排序；
@@ -685,9 +693,11 @@ async function downloadWithBestNode(url, tmpFile, sha256, onProgress) {
   // 按测速结果依次单线下载，失败自动切下一条线路
   let lastErr = null;
   for (const idx of order) {
+    if (updateAbort.cancelled) return Promise.reject(new Error('已取消下载'));
     try {
       updateProgress('download', `正在从最快节点下载 v${pendingUpdate?.version || ''}… 0%`);
       await downloadUpdateFile(routes[idx], tmpFile, (received, total) => {
+        if (updateAbort.cancelled) return false; // 中止本次下载
         const percent = total ? Math.min(100, Math.round((received * 100) / total)) : 0;
         try { onProgress(received, total); } catch (_) { /* 忽略 */ }
         void percent;
@@ -706,6 +716,7 @@ async function downloadWithBestNode(url, tmpFile, sha256, onProgress) {
     } catch (e) {
       lastErr = e;
       try { fs.unlinkSync(tmpFile); } catch (_) { /* 忽略 */ }
+      if (updateAbort.cancelled) return Promise.reject(new Error('已取消下载'));
       updateLog('WARNING', `线路 ${idx + 1} 下载失败：${(e && e.message) || e}，切换下一条线路`);
     }
   }
@@ -771,6 +782,7 @@ async function applyUpdate(reason) {
   updateBusy = true;
   updateDeferred = false;
   clearTimeout(updateIdleTimer);
+  updateAbort.cancelled = false;
   try {
     const exePath = app.getPath('exe');
     const exeDir = path.dirname(exePath);
@@ -1318,6 +1330,7 @@ if (!gotLock) {
       return { ok: true, started: true };
     }
     if (action === 'later') return { ok: scheduleDeferredUpdate() };
+    if (action === 'cancel-download') { updateAbort.cancelled = true; return { ok: true }; }
     if (action === 'cancel') return { ok: true };
     return { ok: false };
   });

@@ -1064,65 +1064,84 @@ function showUpdateModal(info) {
     d.textContent = line;
     return d;
   }));
-  // 重置进度区：显示按钮、隐藏进度条
+  // 重置下载状态与按钮区（新弹窗永远从「未开始」进入）
+  uiDownloadState = 'idle';
   els.updateProgress.hidden = true;
   els.updateProgressBar.classList.remove('indeterminate');
   els.updateProgressBar.style.width = '0';
   els.updateProgressText.classList.remove('error');
-  els.updateChoices.hidden = false;
-  els.updateLater.hidden = false;
   els.updateNow.textContent = '现在更新';
   els.updateModal.hidden = false;
+  renderUpdateChrome();
   gsap.fromTo(els.updateModal, { autoAlpha: 0 }, { autoAlpha: 1, duration: 0.2, ease: 'power2.out' });
   gsap.fromTo(els.updateModal.querySelector('.modal'), { y: 16, scale: 0.97 }, { y: 0, scale: 1, duration: 0.3, ease: 'back.out(1.4)' });
-  setTimeout(() => els.updateNow.focus(), 60);
+  setTimeout(() => { if (!els.updateNow.hidden) els.updateNow.focus(); }, 60);
 }
 
-/** 「现在更新」后进入应用内更新态：隐藏按钮，展示进度条 */
-function enterUpdateProgressUI() {
-  els.updateChangelog.hidden = true;
-  els.updateChoices.hidden = true;
-  els.updateProgress.hidden = false;
+/* 下载状态机：idle=未开始/失败恢复，downloading=下载进行中，installing=替换重启中。
+   按钮与进度区的显隐只由这里决定，避免事件乱序把「现在更新」带回来 */
+let uiDownloadState = 'idle';
+function renderUpdateChrome() {
+  const d = uiDownloadState;
+  els.updateCancel.textContent = d === 'idle' ? '取消' : '取消下载';
+  els.updateLater.textContent = d === 'idle' ? '休息时更新' : '后台更新';
+  els.updateNow.hidden = d !== 'idle';
+  if (d === 'idle') {
+    els.updateChangelog.hidden = false;
+    els.updateProgress.hidden = true;
+    els.updateChoices.hidden = false;
+  } else {
+    els.updateChangelog.hidden = true;
+    els.updateProgress.hidden = false;
+    els.updateChoices.hidden = false;
+  }
+}
+
+/** 进入下载态（点击「现在更新」后） */
+function enterDownloadingUI() {
+  uiDownloadState = 'downloading';
   els.updateProgressBar.classList.remove('indeterminate');
   els.updateProgressBar.style.width = '0';
   els.updateProgressText.classList.remove('error');
   els.updateProgressText.textContent = '准备下载…';
+  renderUpdateChrome();
 }
 
 function applyUpdateProgress(p) {
   if (!p || !p.stage) return;
-  if (els.updateProgress.hidden) enterUpdateProgressUI();
-  if (p.stage === 'probe') {
-    // 测速阶段没有进度可量化，用流动动画占位
-    els.updateProgressBar.classList.add('indeterminate');
-    els.updateProgressBar.style.width = '100%';
-    els.updateProgressText.classList.remove('error');
-    els.updateProgressText.textContent = p.message || '正在选择最快下载节点…';
-  } else if (p.stage === 'download') {
-    els.updateProgressBar.classList.remove('indeterminate');
-    els.updateProgressBar.style.width = `${Math.max(2, Math.min(100, p.percent || 0))}%`;
-    els.updateProgressText.classList.remove('error');
-    els.updateProgressText.textContent = p.message || '正在下载…';
+  if (p.stage === 'probe' || p.stage === 'download') {
+    if (uiDownloadState !== 'installing') uiDownloadState = 'downloading';
+    renderUpdateChrome();
+    if (p.stage === 'probe') {
+      // 测速阶段没有进度可量化，用流动动画占位
+      els.updateProgressBar.classList.add('indeterminate');
+      els.updateProgressBar.style.width = '100%';
+      els.updateProgressText.classList.remove('error');
+      els.updateProgressText.textContent = p.message || '正在选择最快下载节点…';
+    } else {
+      els.updateProgressBar.classList.remove('indeterminate');
+      els.updateProgressBar.style.width = `${Math.max(2, Math.min(100, p.percent || 0))}%`;
+      els.updateProgressText.classList.remove('error');
+      els.updateProgressText.textContent = p.message || '正在下载…';
+    }
   } else if (p.stage === 'verify') {
     els.updateProgressBar.classList.remove('indeterminate');
     els.updateProgressBar.style.width = '100%';
     els.updateProgressText.classList.remove('error');
     els.updateProgressText.textContent = p.message || '校验安装包完整性…';
   } else if (p.stage === 'install') {
+    uiDownloadState = 'installing';
+    renderUpdateChrome();
     els.updateProgressBar.classList.remove('indeterminate');
     els.updateProgressBar.style.width = '100%';
     els.updateProgressText.classList.remove('error');
     els.updateProgressText.textContent = p.message || '正在替换程序文件，稍后自动重启…';
   } else if (p.stage === 'error') {
-    els.updateProgressBar.classList.remove('indeterminate');
+    uiDownloadState = 'idle';
+    renderUpdateChrome();
     els.updateProgressText.classList.add('error');
     els.updateProgressText.textContent = p.message || '更新失败';
-    // 失败后允许关闭弹窗，旧版本不受影响
-    els.updateChoices.hidden = false;
-    els.updateLater.hidden = true;
     els.updateNow.textContent = '重试更新';
-    els.updateProgress.hidden = true;
-    els.updateChangelog.hidden = false;
   }
 }
 
@@ -1442,21 +1461,36 @@ function bindButtons() {
     if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); handleVersionClick(); }
   });
   els.updateNow.addEventListener('click', async () => {
-    // 应用内直更：不关弹窗，进入进度态；结果经 'update-progress' 事件推送
+    // 应用内直更：立即进入下载态（取消下载 / 后台更新），结果经 'update-progress' 事件推送
     const r = await window.api.updateAction('now');
     if (r && r.started) {
-      enterUpdateProgressUI();
+      enterDownloadingUI();
     } else {
       toast('没有待处理的更新，请先点击检查更新', 'error');
       hideUpdateModal();
     }
   });
   els.updateLater.addEventListener('click', async () => {
+    if (uiDownloadState === 'downloading') {
+      // 后台更新：下载继续，完成后自动替换并重启
+      hideUpdateModal();
+      toast('更新将在后台继续，完成后自动替换并重启');
+      return;
+    }
     await window.api.updateAction('later');
     hideUpdateModal();
     toast('已排期：空闲 5 分钟后自动更新，若正在续火则等本次完成');
   });
   els.updateCancel.addEventListener('click', async () => {
+    if (uiDownloadState === 'downloading') {
+      // 取消下载：中断本次下载，弹窗恢复为初始三按钮态
+      await window.api.updateAction('cancel-download');
+      uiDownloadState = 'idle';
+      els.updateNow.textContent = '现在更新';
+      renderUpdateChrome();
+      toast('已取消下载，可随时重新开始');
+      return;
+    }
     await window.api.updateAction('cancel');
     hideUpdateModal();
     toast('已取消，可点击左下角版本号再次打开');

@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 弹窗卡片底：不透明底色（日夜主题各一套）+ 极淡紫粉渐变，避免对话框透出背后页面显脏 -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item>
+        <shape android:shape="rectangle">
+            <corners android:radius="24dp" />
+            <solid android:color="@color/dfh_surface" />
+        </shape>
+    </item>
+    <item>
+        <shape android:shape="rectangle">
+            <corners android:radius="24dp" />
+            <gradient
+                android:angle="315"
+                android:centerColor="#06FFFFFF"
+                android:endColor="#0F7B93E6"
+                android:startColor="#12B57BE6" />
+        </shape>
+    </item>
+</layer-list>

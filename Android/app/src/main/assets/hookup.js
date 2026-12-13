@@ -50,15 +50,45 @@
       name = String(name || '').trim();
       if (name && !seen.has(name)) { seen.add(name); users.push(name); }
     }
-    // 名字元素向上找几层就是会话条目，条目里通常带头像 img；抓不到就留空，由 UI 用首字徽章兜底
+    // 名字元素向上找几层就是会话条目，条目里除了头像还可能有火花/等级/直播等小图标，
+    // 所以不能直接拿第一个 img，必须挑出真正的那张头像；抓不到就留空，由 UI 用首字徽章兜底
     function avatarOf(nameEl) {
       var p = nameEl;
       for (var i = 0; i < 5 && p && p !== document.body; i++) {
         p = p.parentElement;
         if (!p) break;
-        var img = p.querySelector('img');
-        var src = img && (img.src || img.getAttribute('src') || '');
-        if (src && /^https?:/i.test(src)) return String(src);
+        var found = bestAvatarIn(p);
+        if (found) return found;
+      }
+      return '';
+    }
+    function bestAvatarIn(root) {
+      var best = '';
+      var bestScore = 0;
+      var imgs = root.querySelectorAll('img');
+      for (var i = 0; i < imgs.length; i++) {
+        var img = imgs[i];
+        var src = String(img.currentSrc || img.src || img.getAttribute('data-src') || img.getAttribute('src') || '');
+        if (!/^https?:/i.test(src)) continue;
+        var cls = String((img.className && img.className.baseVal !== undefined) ? img.className.baseVal : (img.className || ''));
+        var rw = 0;
+        try { rw = img.getBoundingClientRect().width || 0; } catch (e) { rw = 0; }
+        var w = Math.max(rw, img.naturalWidth || 0, img.width || 0);
+        // 小图标（火花、等级、勋章）普遍 < 24px，直接排除；未加载时 w=0 靠 class 判断
+        if (w > 0 && w < 24) continue;
+        if (/emoji|icon|badge|level|flame|spark|fire|honor/i.test(cls) || /emoji|icon|badge|level|flame|spark|fire|honor/i.test(src)) continue;
+        var isAvatarCls = /avatar|head|photo|portrait/i.test(cls) || /avatar|head|photo|portrait/i.test(src);
+        var score = (isAvatarCls ? 30 : 0) + (w >= 32 ? 10 : (w > 0 ? 3 : 6)) + Math.min(w, 96) / 96;
+        if (score > bestScore) { bestScore = score; best = src; }
+      }
+      if (best) return best;
+      // 兜底：头像用背景图实现时，从 class 含 avatar/head 的元素 background-image 里取
+      var divs = root.querySelectorAll('div[class*="avatar"], div[class*="head"], span[class*="avatar"]');
+      for (var j = 0; j < divs.length; j++) {
+        var bg = '';
+        try { bg = window.getComputedStyle(divs[j]).backgroundImage || ''; } catch (e) { bg = ''; }
+        var m = bg.match(/url\(["']?(.*?)["']?\)/);
+        if (m && m[1] && /^https?:/i.test(m[1])) return m[1];
       }
       return '';
     }
@@ -66,7 +96,9 @@
       document.querySelectorAll(ITEM_SEL).forEach(function (el) {
         var name = String(el.textContent || '').trim();
         add(name);
-        if (name && avatars[name] === undefined) avatars[name] = avatarOf(el);
+        // 只在还没有有效头像时写入，避免后扫到的空值覆盖已抓到的真实头像
+        var got = name ? avatarOf(el) : '';
+        if (got && !avatars[name]) avatars[name] = got;
       });
     }
     function apiUsers() {

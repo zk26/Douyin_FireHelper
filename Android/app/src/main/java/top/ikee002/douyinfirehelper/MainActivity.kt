@@ -838,7 +838,8 @@ class MainActivity : AppCompatActivity() {
                 setPadding(dp(10), dp(7), dp(10), dp(7))
             }
             val cb = android.widget.CheckBox(this).apply {
-                isChecked = selectedNow.contains(friend.name) || selectedNow.isEmpty()
+                // 默认沿用上一次的选择；第一次打开时全部不勾，由用户自己挑
+                isChecked = selectedNow.contains(friend.name)
             }
             val avatar = ImageView(this).apply {
                 val size = dp(26)
@@ -869,7 +870,10 @@ class MainActivity : AppCompatActivity() {
             checks.add(cb to friend.name)
         }
 
-        val scroll = ScrollView(this).apply { addView(box) }
+        val scroll = ScrollView(this).apply {
+            addView(box)
+            isFillViewport = false
+        }
         val dialog = androidx.appcompat.app.AlertDialog.Builder(this)
             .setTitle("选择续火好友（${friends.size} 人）")
             .setView(scroll)
@@ -878,13 +882,16 @@ class MainActivity : AppCompatActivity() {
             .setNegativeButton("取消", null)
             .create()
         dialog.show()
-        dialog.window?.apply {
-            setBackgroundDrawableResource(android.R.color.transparent)
-            setLayout(
-                (resources.displayMetrics.widthPixels * 0.86f).toInt(),
-                (resources.displayMetrics.heightPixels * 0.6f).toInt()
-            )
-        }
+        // 给对话框铺上不透明风卡片底（之前窗口背景被设成透明，整个弹窗悬空没有底）
+        dialog.window?.setBackgroundDrawableResource(R.drawable.bg_dialog)
+        // 高度按内容自适应：短列表不留大片空白，长列表最多占屏幕 72%
+        val maxH = (resources.displayMetrics.heightPixels * 0.72f).toInt()
+        box.measure(
+            View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED),
+            View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
+        )
+        val targetH = minOf(box.measuredHeight + dp(150), maxH).coerceAtLeast(dp(240))
+        dialog.window?.setLayout((resources.displayMetrics.widthPixels * 0.9f).toInt(), targetH)
         dialog.getButton(androidx.appcompat.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener {
             val ordered = friends.filter { f -> checks.firstOrNull { it.second == f.name }?.first?.isChecked == true }
                 .map { it.name }

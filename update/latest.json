@@ -1,16 +1,16 @@
 {
-  "version": "5.3.18",
-  "changelog": "- **修复电脑端应用内更新下载到 100% 后永久卡死**：下载流此前只计数进度、未把数据写入文件，导致安装包 0 字节且下载流程永不结束；现改为边下边写、结束后校验完整性（字节数不符直接判失败）\n- 下载竞速增加 10 分钟整体超时兜底，任何线路挂起都不会再卡住界面\n- 修复「已是最新版本仍弹『发现新版本』」：本机已升级后，历史残留的更新记录（v5.3.17 及更早版本升级到最新后遗留）会被自动丢弃\n- 手机端不受影响（下载为手写循环写入，无此问题）",
+  "version": "5.3.19",
+  "changelog": "- **修复好友头像抓到火花标记**：会话条目里除头像外还有火花/等级/勋章等小图标，此前直接取第一个 img 会抓错。现按尺寸（<24px 排除）、类名与地址关键词（flame/spark/fire/badge 等排除）、avatar 类名优先打分挑选，并支持 background-image 形式的头像\n- **修复手机端好友弹窗没有背景**：弹窗窗口背景被设成透明导致整个对话框悬空，现铺不透明卡片底，并按内容自适应高度（短列表不留空白、长列表滚动）\n- 更新弹窗同样补上卡片底色，不再透出背后页面\n- 好友弹窗默认勾选改为「沿用上次选择」：首次打开全部不勾，由用户自己挑",
   "userscript": {
     "meta": "https://gcore.jsdelivr.net/gh/zk26/Douyin_FireHelper@main/update/DouyinFireHelper.meta.js",
     "install": "https://gcore.jsdelivr.net/gh/zk26/Douyin_FireHelper@main/DouyinFireHelper.user.js"
   },
   "android": {
-    "url": "https://github.com/zk26/Douyin_FireHelper/releases/download/v5.3.18/DouyinFireHelper.apk",
-    "sha256": "bbab13d43ca56f07d134143b87aff32ae62617df93e1699f444e9db1996bca75"
+    "url": "https://github.com/zk26/Douyin_FireHelper/releases/download/v5.3.19/DouyinFireHelper.apk",
+    "sha256": "2841ed5fd3210ccd952a478fac75b4f4a25ffc0ee199c675e7dd914e81433237"
   },
   "windows": {
-    "url": "https://github.com/zk26/Douyin_FireHelper/releases/download/v5.3.18/DouyinFireHelper.exe",
-    "sha256": "2b34d218516694c7c69a94c10745a10bbe48292dd159e9b57053bdbf3d2ee306"
+    "url": "https://github.com/zk26/Douyin_FireHelper/releases/download/v5.3.19/DouyinFireHelper.exe",
+    "sha256": "96580ac7dc812e95c555805b0e9dba51f64b87cee0b6d455e0028d0387ada2b2"
   }
 }

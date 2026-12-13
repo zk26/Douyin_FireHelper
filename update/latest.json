@@ -1,16 +1,16 @@
 {
-  "version": "5.3.26",
-  "changelog": "- **头像抓取修复（双端共用引擎脚本）**：群聊拼贴头像不再抓取，直接用默认头像；个人头像只认明确带头像标记的元素，聊天图片/贴纸不再被误当头像\n- **手机端更新弹窗**：下载到 100% 后显示「正在准备安装…」+ 主题色旋转加载环，校验与拉起安装器的间隙不再像卡死\n- **手机端好友列表滑动修复**：配置页内外两层换成 NestedScrollView，长列表可正常内部滚动，滚到底后页面继续滚动",
+  "version": "5.4.0",
+  "changelog": "- 解决了超多问题，并加了一条秋裤",
   "userscript": {
     "meta": "https://gcore.jsdelivr.net/gh/zk26/Douyin_FireHelper@main/update/DouyinFireHelper.meta.js",
     "install": "https://gcore.jsdelivr.net/gh/zk26/Douyin_FireHelper@main/DouyinFireHelper.user.js"
   },
   "android": {
-    "url": "https://github.com/zk26/Douyin_FireHelper/releases/download/v5.3.26/DouyinFireHelper.apk",
+    "url": "https://github.com/zk26/Douyin_FireHelper/releases",
     "sha256": "b107032e476beab823e25346f25ad0d7709eddc33ca1953bee4646d2c0af196a"
   },
   "windows": {
-    "url": "https://github.com/zk26/Douyin_FireHelper/releases/download/v5.3.26/DouyinFireHelper.exe",
+    "url": "https://github.com/zk26/Douyin_FireHelper/releases",
     "sha256": "86d3a2fcf96cabc54b2782a8cef1aa9a528550b46c574cdadd778124a2f0611f"
   }
 }

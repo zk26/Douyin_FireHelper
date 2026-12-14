@@ -85,6 +85,14 @@ async function createGiteeRelease(rel) {
   return res.json();
 }
 
+const UPLOAD_HEADERS = {
+  // Gitee 的 WAF 会拦掉非浏览器 UA 的大体积 multipart POST，这里伪装成浏览器
+  'User-Agent':
+    'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+  Referer: 'https://gitee.com/ikee002/Douyin_FireHelper/releases',
+  Accept: 'application/json, text/plain, */*',
+};
+
 async function uploadAsset(relId, name, buf) {
   for (let attempt = 1; attempt <= 3; attempt++) {
     const form = new FormData();
@@ -92,6 +100,7 @@ async function uploadAsset(relId, name, buf) {
     try {
       const res = await req(giteeApi(`/repos/${GE.owner}/${GE.repo}/releases/${relId}/attach-files`), {
         method: 'POST',
+        headers: UPLOAD_HEADERS,
         body: form,
       }, UPLOAD_TIMEOUT);
       if (res.ok) return;

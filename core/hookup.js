@@ -50,13 +50,10 @@
       name = String(name || '').trim();
       if (name && !seen.has(name)) { seen.add(name); users.push(name); }
     }
-    // 名字元素向上找几层就是会话条目；头像只认「class 明确含 avatar/portrait/photo」的容器，
-    // 抓不到就留空，由 UI 用首字徽章兜底（群聊一律走首字徽章，绝不显示某个成员的头像）
+    // 名字元素向上找几层就是会话条目；头像只在条目内部找，绝不跨条目（爬太高会把相邻会话的头像抓过来）。
+    // 返回值："url" 单人头像；"url1|url2|..." 群聊拼贴（2~4 张成员头像，UI 端拼成 2x2 显示）；"" 抓不到走首字徽章兜底
     function avatarOf(nameEl) {
-      var name = String(nameEl.textContent || '').trim();
-      // 群聊默认名是成员名用「、」拼接 → 直接走首字徽章
-      if (/、/.test(name)) return '';
-      // 限定在会话条目内部找头像，绝不跨条目（爬太高会把相邻会话的头像抓过来）
+      // 限定在会话条目内部找头像
       var item = null;
       try { item = nameEl.closest('[class*="onversation"]') || nameEl.closest('li'); } catch (e) { item = null; }
       if (!item || item === document.body) {
@@ -64,24 +61,22 @@
         for (var c = 0; c < 2 && item && item.parentElement && item.parentElement !== document.body; c++) item = item.parentElement;
       }
       if (!item || item === document.body) return '';
-      // 统计条目内所有头像尺寸的图：≥2 张 = 群聊拼贴 → 走首字徽章
-      // （抖音群头像每个成员图常各有独立包裹 div，按「容器内单图」判断会把第一个成员头像当群头像）
+      // 收集条目内所有头像尺寸的图：群聊拼贴会在这里拿到 2~4 张成员头像
       var imgs = item.querySelectorAll('img');
       var big = [];
-      for (var k = 0; k < imgs.length; k++) {
+      for (var k = 0; k < imgs.length && big.length < 4; k++) {
         var im = imgs[k];
         var rw = 0;
         try { rw = im.getBoundingClientRect().width || 0; } catch (e) { rw = 0; }
         var w = Math.max(rw, im.naturalWidth || 0, im.width || 0);
         var cls = String((im.className && im.className.baseVal !== undefined) ? im.className.baseVal : (im.className || ''));
-        if (/emoji|icon|badge|level|flame|spark|fire|honor/i.test(cls + ' ' + String(im.src || ''))) continue;
-        if (w >= 20) big.push(im);
+        var srcAttr = String(im.currentSrc || im.src || im.getAttribute('data-src') || '');
+        // 火花/等级/勋章等小图标排除
+        if (/emoji|icon|badge|level|flame|spark|fire|honor/i.test(cls + ' ' + srcAttr)) continue;
+        if (w >= 20 && /^https?:/i.test(srcAttr)) big.push(srcAttr);
       }
-      if (big.length >= 2) return '';
-      if (big.length === 1) {
-        var src = String(big[0].currentSrc || big[0].src || big[0].getAttribute('data-src') || '');
-        return /^https?:/i.test(src) ? src : '';
-      }
+      if (big.length === 1) return big[0];
+      if (big.length >= 2) return big.join('|');
       // 单头像常以背景图实现：只在条目内找 class 明确含 avatar/head 的元素
       var divs = item.querySelectorAll('[class*="avatar"], [class*="head"], [class*="portrait"], [class*="photo"]');
       for (var d = 0; d < divs.length; d++) {

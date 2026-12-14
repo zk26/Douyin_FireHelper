@@ -426,7 +426,7 @@ function createUIWindow() {
     height: 760,
     minWidth: 760,
     minHeight: 600,
-    title: '抖音续火助手 v5.4.2',
+    title: '抖音续火助手 v5.4.3',
     icon: APP_ICON || undefined,
     backgroundColor: nativeTheme.shouldUseDarkColors ? '#0d0d1a' : '#f5f6fa',
     autoHideMenuBar: true,
@@ -459,7 +459,7 @@ function createUIWindow() {
 
 function createTray() {
   tray = new Tray(TRAY_ICON);
-  tray.setToolTip('抖音续火助手 v5.4.2');
+  tray.setToolTip('抖音续火助手 v5.4.3');
   const menu = Menu.buildFromTemplate([
     { label: '打开主界面', click: () => { if (!uiWin || uiWin.isDestroyed()) createUIWindow(); else { uiWin.show(); uiWin.focus(); } } },
     { type: 'separator' },
@@ -677,6 +677,17 @@ const updateAbort = { cancelled: false };
  *   4) 独立 PowerShell 助手等本进程退出后替换 exe 并重启（旧 exe 先改名 .old
  *      兜底回滚，替换成功后删除）；软件不在桌面时顺带建桌面快捷方式。
  */
+/** 清单偶发是旧占位态（url=发布页）：按固定资产名推导直链，仍然应用内下载，绝不跳浏览器；
+ *  此时 sha256 是旧版本残留值不可信，置空让校验逻辑跳过（GitHub 直链 + TLS 已可信） */
+function normalizeUpdateUrl(info) {
+  if (!info.url || /\/releases\/download\//.test(info.url)) return info;
+  return {
+    ...info,
+    url: `https://github.com/zk26/Douyin_FireHelper/releases/download/v${info.version}/DouyinFireHelper.exe`,
+    sha256: '',
+  };
+}
+
 async function downloadWithBestNode(url, tmpFile, sha256, onProgress) {
   const routes = buildMirrorUrls(url);
 
@@ -869,14 +880,14 @@ async function runUpdateCheck() {
       updateLog('INFO', `更新检查: 已是最新 v${localVersion}`);
       return;
     }
-    const info = {
+    const info = normalizeUpdateUrl({
       version: r.remote,
       local: localVersion,
       changelog: r.latest.changelog || '',
       url: (r.latest.windows && r.latest.windows.url) || '',
       sha256: (r.latest.windows && r.latest.windows.sha256) || '',
       source: r.source,
-    };
+    });
     if (!info.url) {
       updateLog('WARNING', `发现新版本 v${r.remote}，但清单里没有 Windows 下载地址`);
       return;
@@ -1312,14 +1323,14 @@ if (!gotLock) {
       const localVersion = app.getVersion();
       const r = await checkForUpdate({ core, localVersion });
       if (!r.ok) return { ok: false };
-      const info = {
+      const info = normalizeUpdateUrl({
         version: r.remote,
         local: localVersion,
         changelog: r.latest.changelog || '',
         url: (r.latest.windows && r.latest.windows.url) || '',
         sha256: (r.latest.windows && r.latest.windows.sha256) || '',
         source: r.source,
-      };
+      });
       if (r.isNewer && info.url) rememberPending(info);
       return { ok: true, isNewer: !!r.isNewer, ...info };
     } catch (_) {

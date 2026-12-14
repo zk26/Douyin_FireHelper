@@ -114,11 +114,26 @@ function fallbackAvatar(name) {
 }
 
 function avatarNode(name) {
-  const url = avatarStore.get(name);
-  if (!url) return fallbackAvatar(name);
+  const raw = avatarStore.get(name);
+  if (!raw) return fallbackAvatar(name);
+  // 群聊拼贴：多张成员头像 "url1|url2|..." → 2x2 网格还原真实群头像
+  const urls = String(raw).split('|').filter(Boolean);
+  if (urls.length > 1) {
+    const box = document.createElement('span');
+    box.className = 'user-avatar user-avatar-collage';
+    urls.slice(0, 4).forEach(u => {
+      const part = document.createElement('img');
+      part.src = u;
+      part.alt = '';
+      part.loading = 'lazy';
+      part.addEventListener('error', () => { part.style.visibility = 'hidden'; });
+      box.appendChild(part);
+    });
+    return box;
+  }
   const img = document.createElement('img');
   img.className = 'user-avatar';
-  img.src = url;
+  img.src = urls[0];
   img.alt = '';
   img.loading = 'lazy';
   img.addEventListener('error', () => img.replaceWith(fallbackAvatar(name)));

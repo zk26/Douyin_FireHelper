@@ -523,6 +523,8 @@ dialog.account-dialog h3 { font-size: 17px; margin-bottom: 10px; }
 .user-option input { accent-color: var(--primary); flex: none; }
 .user-option span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .user-avatar { width: 18px; height: 18px; border-radius: 50%; flex: none; object-fit: cover; border: 1px solid var(--stroke); }
+.user-avatar-collage { display: grid; grid-template-columns: 1fr 1fr; overflow: hidden; padding: 0; }
+.user-avatar-collage img { width: 100%; height: 100%; object-fit: cover; border: none; }
 .user-avatar-fb { display: inline-flex; align-items: center; justify-content: center; color: #fff; font-size: 10px; font-weight: 700; }
 .user-empty { grid-column: 1 / -1; text-align: center; color: var(--text-3); padding: 30px 0; font-size: 12px; }
 .user-add-row { margin-top: var(--space-3); }

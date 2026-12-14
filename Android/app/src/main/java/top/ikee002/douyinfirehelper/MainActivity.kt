@@ -572,11 +572,14 @@ class MainActivity : AppCompatActivity() {
         spinner: ProgressBar,
         dialog: androidx.appcompat.app.AlertDialog
     ) {
-        // 清单里还没写入直链时退回到发布页，避免把网页当成安装包下载
-        if (!release.url.contains("/releases/download/")) {
-            updateStatus.text = "请到发布页下载 v${release.version}"
-            openUrl(release.url)
-            return
+        // 清单偶发是旧占位态（url=发布页）：按固定资产名推导直链，依旧应用内下载，绝不跳浏览器。
+        // 此时 sha256 是旧版本残留值不可信，置空让 Updater 跳过校验（GitHub 直链 + TLS 已可信）。
+        var rel = release
+        if (!rel.url.contains("/releases/download/")) {
+            rel = rel.copy(
+                url = "https://github.com/zk26/Douyin_FireHelper/releases/download/v${rel.version}/DouyinFireHelper.apk",
+                sha256 = ""
+            )
         }
         downloadingUpdate = true
         bar.progress = 0
@@ -585,7 +588,7 @@ class MainActivity : AppCompatActivity() {
 
         Updater.download(
             this,
-            release,
+            rel,
             onProgress = { pct ->
                 runOnUiThread {
                     if (!isFinishing) {
@@ -1193,21 +1196,56 @@ class MainActivity : AppCompatActivity() {
         }
         view.tag = url
         avatarPool.execute {
-            val bmp = try {
-                val conn = java.net.URL(url).openConnection() as java.net.HttpURLConnection
-                conn.connectTimeout = 8000
-                conn.readTimeout = 8000
-                conn.setRequestProperty("Cache-Control", "no-cache")
-                if (conn.responseCode != 200) null
-                else BitmapFactory.decodeStream(conn.inputStream)
-            } catch (_: Throwable) {
-                null
+            // 群聊拼贴："url1|url2|..." → 下载各成员头像后本地拼成 2x2（2 张则左右对半）
+            val urls = url.split('|').filter { it.startsWith("http") }
+            val bmp = if (urls.size > 1) {
+                val parts = urls.take(4).map { fetchBitmap(it) }
+                collage(parts)
+            } else {
+                fetchBitmap(url)
             }
             if (bmp != null) synchronized(avatarCache) { if (avatarCache.size < 300) avatarCache[url] = bmp }
             runOnUiThread {
                 if (bmp != null && view.tag == url) view.setImageBitmap(bmp)
             }
         }
+    }
+
+    private fun fetchBitmap(url: String): android.graphics.Bitmap? = try {
+        val conn = java.net.URL(url).openConnection() as java.net.HttpURLConnection
+        conn.connectTimeout = 8000
+        conn.readTimeout = 8000
+        conn.setRequestProperty("Cache-Control", "no-cache")
+        if (conn.responseCode != 200) null
+        else BitmapFactory.decodeStream(conn.inputStream)
+    } catch (_: Throwable) {
+        null
+    }
+
+    /** 成员头像拼合：2 张左右对半，3~4 张 2x2；缺图的位置用灰底补齐 */
+    private fun collage(parts: List<android.graphics.Bitmap?>): android.graphics.Bitmap? {
+        val ok = parts.filterNotNull()
+        if (ok.isEmpty()) return null
+        val size = 96
+        val out = android.graphics.Bitmap.createBitmap(size, size, android.graphics.Bitmap.Config.ARGB_8888)
+        val canvas = android.graphics.Canvas(out)
+        canvas.drawColor(android.graphics.Color.rgb(224, 224, 224))
+        val cells = if (ok.size == 2) {
+            listOf(0 to 0, size / 2 to 0)
+        } else {
+            listOf(0 to 0, size / 2 to 0, 0 to size / 2, size / 2 to size / 2)
+        }
+        ok.take(4).forEachIndexed { i, b ->
+            val (x, y) = cells[i]
+            val half = size / 2
+            canvas.drawBitmap(
+                b,
+                null,
+                android.graphics.Rect(x, y, x + half, y + half),
+                android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG)
+            )
+        }
+        return out
     }
 
     // ---------------- 事件 ----------------

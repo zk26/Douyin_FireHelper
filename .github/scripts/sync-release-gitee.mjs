@@ -1,0 +1,163 @@
+#!/usr/bin/env node
+// ============================================================
+// 把 GitHub Release 的资产镜像到 Gitee（客户端「保底下载源」依赖它）
+//
+//   TARGET_TAG=v5.4.1 GITEE_TOKEN=xxx node .github/scripts/sync-release-gitee.mjs
+//   TARGET_TAG=all     # 全量补齐历史版本（很慢，仅手动）
+//   （不传 TARGET_TAG = 只同步最新一个正式 Release）
+//
+// 设计要点：
+//   - 按 tag 精确同步，避免像旧 action 那样每次都遍历全部历史版本（百 MB 串行上传，动辄几十分钟）
+//   - 每个请求都有硬超时，Gitee 偶发挂起不会把整个 job 卡死
+//   - 资产同名已存在则跳过 —— 可重复执行做增量补齐
+//   - draft 记录直接跳过（旧 action 因为缺 tag_name 的 draft 崩过）
+// ============================================================
+
+const GH = { owner: 'zk26', repo: 'Douyin_FireHelper' };
+const GE = { owner: 'ikee002', repo: 'Douyin_FireHelper' };
+const TOKEN = process.env.GITEE_TOKEN || '';
+const TARGET_TAG = (process.env.TARGET_TAG || '').trim();
+const API_TIMEOUT = 60_000;
+const ASSET_TIMEOUT = 15 * 60_000;
+const UPLOAD_TIMEOUT = 20 * 60_000;
+
+const started = Date.now();
+const log = (...a) => console.log(`[${((Date.now() - started) / 1000).toFixed(1)}s]`, ...a);
+
+if (!TOKEN) {
+  console.error('缺少 GITEE_TOKEN');
+  process.exit(1);
+}
+
+const giteeApi = (p) =>
+  `https://gitee.com/api/v5${p}${p.includes('?') ? '&' : '?'}access_token=${encodeURIComponent(TOKEN)}`;
+
+async function req(url, opts = {}, timeoutMs = API_TIMEOUT) {
+  const ac = new AbortController();
+  const timer = setTimeout(() => ac.abort(), timeoutMs);
+  try {
+    return await fetch(url, { ...opts, signal: ac.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+const ghHeaders = { 'User-Agent': 'dfh-release-sync', Accept: 'application/vnd.github+json' };
+if (process.env.GITHUB_TOKEN) ghHeaders.Authorization = `Bearer ${process.env.GITHUB_TOKEN}`;
+
+async function listGhReleases() {
+  const out = [];
+  for (let page = 1; page <= 10; page++) {
+    const res = await req(`https://api.github.com/repos/${GH.owner}/${GH.repo}/releases?per_page=100&page=${page}`, { headers: ghHeaders });
+    if (!res.ok) throw new Error(`列 GitHub Release 失败 HTTP ${res.status}`);
+    const arr = await res.json();
+    if (!Array.isArray(arr) || !arr.length) break;
+    out.push(...arr);
+    if (arr.length < 100) break;
+  }
+  // draft 没有 tag_name，必须过滤，否则后面读 rel.tag_name 会崩
+  return out.filter((r) => !r.draft && r.tag_name && !r.tag_name.startsWith('untagged'));
+}
+
+async function getGiteeRelease(tag) {
+  const res = await req(giteeApi(`/repos/${GE.owner}/${GE.repo}/releases/tags/${encodeURIComponent(tag)}`));
+  if (res.status === 404) return null;
+  if (!res.ok) throw new Error(`查询 Gitee Release 失败 HTTP ${res.status}`);
+  const data = await res.json();
+  // Gitee 对不存在的 tag 会返回 200 + null
+  return data && data.id ? data : null;
+}
+
+async function createGiteeRelease(rel) {
+  const body = {
+    tag_name: rel.tag_name,
+    name: rel.name || rel.tag_name,
+    body: rel.body || '',
+    prerelease: !!rel.prerelease,
+    target_commitish: 'main',
+  };
+  const res = await req(giteeApi(`/repos/${GE.owner}/${GE.repo}/releases`), {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  if (!res.ok) throw new Error(`创建 Gitee Release 失败 HTTP ${res.status} ${(await res.text()).slice(0, 300)}`);
+  return res.json();
+}
+
+async function uploadAsset(relId, name, buf) {
+  for (let attempt = 1; attempt <= 3; attempt++) {
+    const form = new FormData();
+    form.append('file', new Blob([buf]), name);
+    try {
+      const res = await req(giteeApi(`/repos/${GE.owner}/${GE.repo}/releases/${relId}/attach-files`), {
+        method: 'POST',
+        body: form,
+      }, UPLOAD_TIMEOUT);
+      if (res.ok) return;
+      const text = await res.text().catch(() => '');
+      if (attempt === 3) throw new Error(`上传失败 HTTP ${res.status} ${text.slice(0, 300)}`);
+      log(`  上传 ${name} 第 ${attempt} 次失败 HTTP ${res.status}，重试…`);
+    } catch (e) {
+      if (attempt === 3) throw e;
+      log(`  上传 ${name} 第 ${attempt} 次异常：${e.message}，重试…`);
+    }
+    await new Promise((r) => setTimeout(r, 5000 * attempt));
+  }
+}
+
+async function syncOne(rel) {
+  log(`处理 ${rel.tag_name}（GitHub 资产 ${rel.assets.length} 个）`);
+  let gitee = await getGiteeRelease(rel.tag_name);
+  if (!gitee) {
+    log(`  Gitee 上还没有 ${rel.tag_name}，创建中…`);
+    gitee = await createGiteeRelease(rel);
+    log(`  已创建 release id=${gitee.id}`);
+  }
+  const have = new Set((gitee.assets || []).map((a) => a.name));
+  const todo = rel.assets.filter((a) => !have.has(a.name));
+  if (!todo.length) {
+    log(`  资产已全部同步，跳过`);
+    return;
+  }
+  for (const a of todo) {
+    log(`  下载 ${a.name}（${(a.size / 1048576).toFixed(1)} MB）…`);
+    const res = await req(a.browser_download_url, { headers: { 'User-Agent': 'dfh-release-sync' }, redirect: 'follow' }, ASSET_TIMEOUT);
+    if (!res.ok) throw new Error(`下载 ${a.name} 失败 HTTP ${res.status}`);
+    const buf = Buffer.from(await res.arrayBuffer());
+    log(`  下载完成 ${(buf.length / 1048576).toFixed(1)} MB，上传到 Gitee…`);
+    await uploadAsset(gitee.id, a.name, buf);
+    log(`  ✓ 已上传 ${a.name}`);
+  }
+}
+
+async function main() {
+  const all = await listGhReleases();
+  let targets;
+  if (TARGET_TAG === 'all') {
+    targets = all;
+  } else if (TARGET_TAG) {
+    targets = all.filter((r) => r.tag_name === TARGET_TAG);
+    if (!targets.length) throw new Error(`GitHub 上找不到 tag ${TARGET_TAG}`);
+  } else {
+    targets = all.slice(0, 1);
+  }
+  log(`共 ${all.length} 个正式 Release，本次同步 ${targets.length} 个：${targets.map((t) => t.tag_name).join(', ')}`);
+
+  let failed = 0;
+  for (const rel of targets) {
+    try {
+      await syncOne(rel);
+    } catch (e) {
+      failed++;
+      console.log(`::error::${rel.tag_name} 同步失败：${e.message}`);
+    }
+  }
+  log(`结束：成功 ${targets.length - failed}，失败 ${failed}`);
+  process.exit(failed && failed === targets.length ? 1 : 0);
+}
+
+main().catch((e) => {
+  console.error(e);
+  process.exit(1);
+});

@@ -76,6 +76,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var ovFailed: TextView
 
     private lateinit var cookieInput: EditText
+    private lateinit var cookieStatus: TextView
     private lateinit var usersInput: EditText
     private lateinit var timeInput: EditText
     private lateinit var msgInput: EditText
@@ -100,7 +101,6 @@ class MainActivity : AppCompatActivity() {
     private var currentTab = 0
     private var paused = false
     private var lastStatusLabel = ""
-    private var maskedCookie: String? = null
     private var userStoppedEngine = false
     private var pendingFetchUsers = false
     private var downloadingUpdate = false
@@ -227,6 +227,7 @@ class MainActivity : AppCompatActivity() {
         ovFailed = findViewById(R.id.ov_failed)
 
         cookieInput = findViewById(R.id.cookie_input)
+        cookieStatus = findViewById(R.id.cookie_status)
         usersInput = findViewById(R.id.users_input)
         timeInput = findViewById(R.id.time_input)
         msgInput = findViewById(R.id.msg_input)
@@ -308,11 +309,14 @@ class MainActivity : AppCompatActivity() {
 
         findViewById<TextView>(R.id.btn_save_cookie).setOnClickListener {
             val input = cookieInput.text.toString()
-            if (input.isBlank()) { toast("请先填写 Cookie"); return@setOnClickListener }
-            if (maskedCookie != null && input == maskedCookie) {
-                // 输入框里是脱敏预览，说明用户没改，直接复用已保存的 Cookie
-                Engine.applyCookie(this)
-                log("SUCCESS", "Cookie 已生效（使用已保存的登录凭证）")
+            if (input.isBlank()) {
+                if (ConfigStore.getCookie(this).isNotBlank()) {
+                    // 输入框为空但已有凭证：直接复用已保存的 Cookie
+                    Engine.applyCookie(this)
+                    log("SUCCESS", "Cookie 已生效（使用已保存的登录凭证）")
+                } else {
+                    toast("请先扫码登录或粘贴 Cookie")
+                }
                 return@setOnClickListener
             }
             ConfigStore.saveCookie(this, input)
@@ -409,17 +413,19 @@ class MainActivity : AppCompatActivity() {
         btnTheme.setImageResource(icon)
     }
 
-    // ---------------- Cookie 脱敏显示 ----------------
-    /** 输入框只展示截断预览，避免超长 Cookie 把页面撑爆；真实值始终存在 ConfigStore */
+    // ---------------- 登录状态 ----------------
+    /** 只展示登录状态（登录成功 / 已过期），不再把 Cookie 内容展示给用户；真实值始终存在 ConfigStore */
     private fun showCookieMasked() {
         val c = ConfigStore.getCookie(this)
         if (c.isBlank()) {
-            maskedCookie = null
+            cookieStatus.visibility = View.GONE
+            cookieInput.setText("")
             return
         }
-        maskedCookie = "${c.take(24)}…（已保存，共 ${c.length} 字符）"
-        cookieInput.setText(maskedCookie)
-        cookieInput.setSelection(0)
+        cookieStatus.visibility = View.VISIBLE
+        cookieStatus.text = "✅ 登录成功"
+        cookieStatus.setTextColor(ContextCompat.getColor(this, R.color.dfh_success))
+        cookieInput.setText("")
     }
 
     // ---------------- 引擎自动启动 ----------------
@@ -1220,6 +1226,12 @@ class MainActivity : AppCompatActivity() {
                     setHeroStatus(stateLabel(to), stateColor(to))
                     ovState.text = if (paused) "已暂停" else stateLabel(to)
                 }
+            }
+            "cookie_expired" -> {
+                cookieStatus.visibility = View.VISIBLE
+                cookieStatus.text = "⚠ 登录已过期，请重新扫码登录"
+                cookieStatus.setTextColor(ContextCompat.getColor(this, R.color.dfh_error))
+                log("WARNING", "登录凭证已失效，请重新扫码登录")
             }
             "sent" -> {
                 val u = data?.optString("username") ?: "?"

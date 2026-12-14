@@ -56,6 +56,15 @@
                 android:layout_marginTop="8dp"
                 android:text="扫码登录后会直接写入登录凭证，无需手动抓包" />
 
+            <!-- 登录状态：只展示「登录成功 / 已过期」，不再把 Cookie 内容展示给用户 -->
+            <TextView
+                android:id="@+id/cookie_status"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:textSize="13sp"
+                android:visibility="gone" />
+
             <EditText
                 android:id="@+id/cookie_input"
                 android:layout_width="match_parent"

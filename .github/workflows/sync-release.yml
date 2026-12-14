@@ -8,13 +8,89 @@ on:
 jobs:
   sync:
     runs-on: ubuntu-latest
+    timeout-minutes: 120
     steps:
-      - name: Mirror release (title / notes / assets)
-        uses: trustedinster/sync-release-gitee@v1.3
-        with:
-          gitee_owner: ikee002
-          gitee_repo: ${{ github.event.repository.name }}
-          gitee_token: ${{ secrets.GITEE_TOKEN }}
-          github_owner: zk26
-          github_repo: ${{ github.event.repository.name }}
-          gitee_upload_retry_times: 3
+      - name: Mirror release assets to Gitee
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITEE_TOKEN: ${{ secrets.GITEE_TOKEN }}
+        run: node - <<'EOF'
+          // 把 GitHub Release（标题/说明/资产）镜像到 Gitee。
+          // 逐 release 容错：单个失败不影响其他；跳过 draft（旧 action 曾被缺 tag_name 的 draft 记录搞崩）；
+          // 资产按「同名且已存在」跳过，可重复执行做增量补齐。
+          const GH = { owner: 'zk26', repo: 'Douyin_FireHelper' };
+          const GE = { owner: 'ikee002', repo: 'Douyin_FireHelper' };
+          const giteeToken = process.env.GITEE_TOKEN || '';
+          if (!giteeToken) { console.error('缺少 GITEE_TOKEN'); process.exit(1); }
+          const ghHeaders = { 'User-Agent': 'dfh-release-sync', Accept: 'application/vnd.github+json' };
+          if (process.env.GITHUB_TOKEN) ghHeaders.Authorization = `Bearer ${process.env.GITHUB_TOKEN}`;
+          const giteeApi = (p) => `https://gitee.com/api/v5${p}${p.includes('?') ? '&' : '?'}access_token=${encodeURIComponent(giteeToken)}`;
+
+          async function listGhReleases() {
+            const out = [];
+            for (let page = 1; page <= 10; page++) {
+              const res = await fetch(`https://api.github.com/repos/${GH.owner}/${GH.repo}/releases?per_page=100&page=${page}`, { headers: ghHeaders });
+              const arr = await res.json();
+              if (!Array.isArray(arr) || !arr.length) break;
+              out.push(...arr);
+              if (arr.length < 100) break;
+            }
+            return out.filter(r => !r.draft && r.tag_name);
+          }
+
+          async function getGiteeRelease(tag) {
+            const res = await fetch(giteeApi(`/repos/${GE.owner}/${GE.repo}/releases/tags/${encodeURIComponent(tag)}`));
+            if (res.status === 404) return null;
+            if (!res.ok) throw new Error(`HTTP ${res.status}`);
+            return res.json();
+          }
+
+          async function createGiteeRelease(rel) {
+            const res = await fetch(giteeApi(`/repos/${GE.owner}/${GE.repo}/releases`), {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ tag_name: rel.tag_name, name: rel.name || rel.tag_name, body: rel.body || '', prerelease: !!rel.prerelease }),
+            });
+            if (!res.ok) throw new Error(`HTTP ${res.status} ${(await res.text()).slice(0, 200)}`);
+            return res.json();
+          }
+
+          async function uploadAsset(relId, name, buf, attempt = 1) {
+            const form = new FormData();
+            form.append('file', new Blob([buf]), name);
+            const res = await fetch(giteeApi(`/repos/${GE.owner}/${GE.repo}/releases/${relId}/attach-files`), { method: 'POST', body: form });
+            if (!res.ok) {
+              if (attempt < 3) {
+                await new Promise(r => setTimeout(r, 3000 * attempt));
+                return uploadAsset(relId, name, buf, attempt + 1);
+              }
+              throw new Error(`HTTP ${res.status} ${(await res.text().catch(() => '')).slice(0, 200)}`);
+            }
+          }
+
+          async function main() {
+            const releases = await listGhReleases();
+            console.log(`GitHub 发布 ${releases.length} 个，开始镜像到 Gitee`);
+            for (const rel of releases) {
+              try {
+                let gitee = await getGiteeRelease(rel.tag_name);
+                if (!gitee) { gitee = await createGiteeRelease(rel); console.log(`${rel.tag_name}: 已创建 Gitee Release`); }
+                const have = new Set((gitee.assets || []).map(a => a.name));
+                const assets = (rel.assets || []).filter(a => !have.has(a.name));
+                if (!assets.length) { console.log(`${rel.tag_name}: 资产已同步，跳过`); continue; }
+                for (const a of assets) {
+                  const res = await fetch(a.browser_download_url, { headers: { 'User-Agent': 'dfh-release-sync' } });
+                  if (!res.ok) throw new Error(`下载 ${a.name} 失败 HTTP ${res.status}`);
+                  const buf = Buffer.from(await res.arrayBuffer());
+                  await uploadAsset(gitee.id, a.name, buf);
+                  console.log(`${rel.tag_name}: 已上传 ${a.name}（${buf.length} 字节）`);
+                }
+              } catch (e) {
+                console.log(`${rel.tag_name}: 同步失败 ${e.message}（继续下一个）`);
+              }
+            }
+            console.log('同步完成');
+          }
+
+          main().then(() => process.exit(0)).catch(e => { console.error(e); process.exit(1); });
+        EOF

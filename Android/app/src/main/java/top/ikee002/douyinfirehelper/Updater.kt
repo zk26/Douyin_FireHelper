@@ -195,12 +195,17 @@ object Updater {
         }.start()
     }
 
-    /** GitHub 直链 + 国内常见加速镜像前缀 */
+    /** GitHub 直链 + 国内加速镜像前缀 + Gitee Release 保底直链（镜像只转发 URL，内容仍由 sha256 兜底） */
     private fun buildMirrors(url: String): List<String> {
         val list = mutableListOf(url)
         if (url.contains("github.com") || url.contains("githubusercontent.com")) {
             listOf("https://ghfast.top/", "https://gh-proxy.com/").forEach { prefix ->
                 list.add(prefix + url)
+            }
+            // Gitee 保底：release 资产由 Actions（sync-release.yml）自动镜像，国内直连不超时
+            val m = Regex("/releases/download/(v[^/]+)/([^/]+)$").find(url)
+            if (m != null) {
+                list.add("https://gitee.com/ikee002/Douyin_FireHelper/releases/download/${m.groupValues[1]}/${m.groupValues[2]}")
             }
         }
         return list

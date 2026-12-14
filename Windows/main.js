@@ -605,11 +605,16 @@ function downloadUpdateFile(url, dest, onProgress) {
   });
 }
 
-/** GitHub 直链 + 国内常见加速镜像前缀（镜像只转发 URL，内容仍由 sha256 兜底） */
+/** GitHub 直链 + 国内加速镜像前缀 + Gitee Release 保底直链（镜像只转发 URL，内容仍由 sha256 兜底） */
 const MIRROR_PREFIXES = ['', 'https://ghfast.top/', 'https://gh-proxy.com/'];
+// Gitee 保底：release 资产由 Actions（sync-release.yml）自动镜像，国内直连不超时
+const GITEE_RELEASE_BASE = 'https://gitee.com/ikee002/Douyin_FireHelper/releases/download';
 function buildMirrorUrls(url) {
   if (!/github\.com|githubusercontent\.com/.test(url)) return [url];
-  return MIRROR_PREFIXES.map(p => p + url);
+  const urls = MIRROR_PREFIXES.map(p => p + url);
+  const m = url.match(/\/releases\/download\/(v[^/]+)\/([^/]+)$/);
+  if (m) urls.push(`${GITEE_RELEASE_BASE}/${m[1]}/${m[2]}`);
+  return urls;
 }
 
 /**

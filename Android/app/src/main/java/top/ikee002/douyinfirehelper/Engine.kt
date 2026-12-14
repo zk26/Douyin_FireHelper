@@ -37,6 +37,7 @@ object Engine {
     private var injectionScript: String? = null
     private var lastLoadMs = 0L
     private var lastReadyAt = 0L
+    private var cookieExpiredDispatched = false
 
     fun addListener(l: (String, String?) -> Unit) { listeners.add(l) }
     fun removeListener(l: (String, String?) -> Unit) { listeners.remove(l) }
@@ -105,6 +106,14 @@ object Engine {
 
         wv.addJavascriptInterface(Bridge(), "__dfhHost")
         wv.webViewClient = object : WebViewClient() {
+            override fun onPageStarted(view: WebView, url: String, favicon: android.graphics.Bitmap?) {
+                maybeReportCookieExpired(url)
+            }
+
+            override fun doUpdateVisitedHistory(view: WebView, url: String, isReload: Boolean) {
+                maybeReportCookieExpired(url)
+            }
+
             override fun onPageFinished(view: WebView, url: String) {
                 inject(view, view.context)
             }
@@ -117,11 +126,23 @@ object Engine {
         try { view.evaluateJavascript(buildInjection(ctx)) {} } catch (_: Throwable) {}
     }
 
+    /** 引擎页被重定向到登录页 = 登录凭证已失效，广播一次「cookie_expired」 */
+    private fun maybeReportCookieExpired(url: String) {
+        if (cookieExpiredDispatched) return
+        val u = url.lowercase()
+        if (u.contains("passport.douyin.com") || (u.contains("douyin.com") && u.contains("login"))) {
+            cookieExpiredDispatched = true
+            mainHandler.post { dispatch("cookie_expired", null) }
+        }
+    }
+
     fun applyCookie(ctx: Context) {
         applyCookie(ConfigStore.getCookie(ctx))
     }
 
     fun applyCookie(cookieStr: String) {
+        // 换了新凭证就允许再次上报过期
+        cookieExpiredDispatched = false
         if (cookieStr.isBlank()) return
         val cm = CookieManager.getInstance()
         cm.setAcceptCookie(true)

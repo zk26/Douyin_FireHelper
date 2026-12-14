@@ -14,7 +14,8 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GITEE_TOKEN: ${{ secrets.GITEE_TOKEN }}
-        run: node - <<'EOF'
+        run: |
+          node - <<'EOF'
           // 把 GitHub Release（标题/说明/资产）镜像到 Gitee。
           // 逐 release 容错：单个失败不影响其他；跳过 draft（旧 action 曾被缺 tag_name 的 draft 记录搞崩）；
           // 资产按「同名且已存在」跳过，可重复执行做增量补齐。

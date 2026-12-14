@@ -1294,9 +1294,10 @@ class MainActivity : AppCompatActivity() {
             }
             "state" -> {
                 val to = data?.optString("to") ?: ""
+                val user = data?.optString("user")
                 if (to.isNotBlank()) {
-                    setHeroStatus(stateLabel(to), stateColor(to))
-                    ovState.text = if (paused) "已暂停" else stateLabel(to)
+                    setHeroStatus(stateDisplay(to, user), stateColor(to))
+                    ovState.text = if (paused) "已暂停" else stateDisplay(to, user)
                 }
             }
             "cookie_expired" -> {
@@ -1354,20 +1355,33 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun stateColor(state: String): Int = when (state) {
-        "Searching", "Sending", "Retrying" -> R.color.dfh_flame_start
-        "Done" -> R.color.dfh_success
+        "Searching", "Sending", "SearchingUser", "SendMessage", "Retrying" -> R.color.dfh_flame_start
+        "Done", "Success" -> R.color.dfh_success
         "Paused" -> R.color.dfh_warn
         else -> R.color.dfh_text_mute
     }
 
     private fun stateLabel(s: String): String = when (s) {
         "Idle" -> "等待中"
-        "Searching" -> "搜索用户中"
-        "Sending" -> "发送中"
+        "Searching", "SearchingUser" -> "搜索用户中"
+        "Sending", "SendMessage" -> "发送中"
         "Retrying" -> "重试中"
-        "Done" -> "已完成"
+        "Done", "Success" -> "发送成功"
         "Paused" -> "已暂停"
         else -> s
+    }
+
+    /** 发送中的状态显示当前用户：长名字截断加省略号，绝不露英文状态名 */
+    private fun stateDisplay(to: String, user: String?): String {
+        val label = stateLabel(to)
+        if (user.isNullOrBlank()) return label
+        val name = if (user.length > 8) user.take(8) + "…" else user
+        return when (to) {
+            "SearchingUser" -> "找 $name"
+            "SendMessage" -> "发给 $name"
+            "Success" -> "已发给 $name"
+            else -> label
+        }
     }
 
     // ---------------- 日志 ----------------

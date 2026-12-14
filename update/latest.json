@@ -1,16 +1,16 @@
 {
-  "version": "5.4.4",
-  "changelog": "- **修复「通知 5.4.3 装出 5.4.2」**：安装前用系统 PackageManager 读取安装包实际版本号，与目标版本不符一律拒绝安装并提示重试，任何环节错位都装不进错误版本\n- **手机端登录界面精简**：已登录只显示「登录成功 / 登录已过期」+「清除登录」按钮，Cookie 输入框只在未登录时出现\n- **电脑端下载失败引导**：站内更新所有线路失败时弹出「前往官网下载」按钮，直达 GitHub 发布页手动下载",
+  "version": "5.4.5",
+  "changelog": "- **修复同一用户被重复发送**：新增去重硬闸——3 分钟内同一用户不会收到两条相同消息（重试 / 状态机 / 脚本重注入任何竞态都不再刷屏）；发送未确认时清空输入框残留并明确走重试\n- **引擎状态全中文 + 显示当前用户**：修复手机端引擎状态显示英文（SearchingUser / SendMessage 等漏映射）；发送时状态直接显示「正在找 / 正在发 ×××」，名字过长自动省略",
   "userscript": {
     "meta": "https://gcore.jsdelivr.net/gh/zk26/Douyin_FireHelper@main/update/DouyinFireHelper.meta.js",
     "install": "https://gcore.jsdelivr.net/gh/zk26/Douyin_FireHelper@main/DouyinFireHelper.user.js"
   },
   "android": {
-    "url": "https://github.com/zk26/Douyin_FireHelper/releases/download/v5.4.4/DouyinFireHelper.apk",
-    "sha256": "4169b339bac9cb13918ccbcdd94d435b8b1b2b94cfa2253a91b5235c974dc677"
+    "url": "https://github.com/zk26/Douyin_FireHelper/releases/download/v5.4.5/DouyinFireHelper.apk",
+    "sha256": "2417019854f927c53d57cd996cddf477a558c0b51a7086160a8fa78467fc258f"
   },
   "windows": {
-    "url": "https://github.com/zk26/Douyin_FireHelper/releases/download/v5.4.4/DouyinFireHelper.exe",
-    "sha256": "ac87d44ea4588d0fa2ba4571a15687c7338f163049f18f0bc7a173e683dfa157"
+    "url": "https://github.com/zk26/Douyin_FireHelper/releases/download/v5.4.5/DouyinFireHelper.exe",
+    "sha256": "6c9afa04466228e5145f62d790a1d6d56957b85cebbc332194caa207947004c5"
   }
 }

@@ -62,7 +62,13 @@ class EngineService : Service() {
             }
             "state" -> {
                 val to = data?.optString("to") ?: return
-                statusText = stateLabel(to)
+                val user = data?.optString("user") ?: ""
+                val name = if (user.length > 8) user.take(8) + "…" else user
+                statusText = when (to) {
+                    "SendMessage" -> if (name.isNotBlank()) "正在发给 $name" else "发送中"
+                    "SearchingUser" -> if (name.isNotBlank()) "正在找 $name" else "搜索用户中"
+                    else -> stateLabel(to)
+                }
             }
             "sent" -> {
                 val u = data?.optString("username") ?: "?"
@@ -95,10 +101,10 @@ class EngineService : Service() {
 
     private fun stateLabel(s: String): String = when (s) {
         "Idle" -> "等待中"
-        "Searching" -> "搜索用户中"
-        "Sending" -> "发送中"
+        "Searching", "SearchingUser" -> "搜索用户中"
+        "Sending", "SendMessage" -> "发送中"
         "Retrying" -> "重试中"
-        "Done" -> "已完成"
+        "Done", "Success" -> "发送成功"
         "Paused" -> "已暂停"
         else -> s
     }

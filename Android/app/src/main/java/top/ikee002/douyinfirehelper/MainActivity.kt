@@ -77,6 +77,9 @@ class MainActivity : AppCompatActivity() {
 
     private lateinit var cookieInput: EditText
     private lateinit var cookieStatus: TextView
+    private lateinit var cookieLoggedIn: View
+    private lateinit var cookieLoggedOut: View
+    private lateinit var btnClearLogin: TextView
     private lateinit var usersInput: EditText
     private lateinit var timeInput: EditText
     private lateinit var msgInput: EditText
@@ -228,6 +231,9 @@ class MainActivity : AppCompatActivity() {
 
         cookieInput = findViewById(R.id.cookie_input)
         cookieStatus = findViewById(R.id.cookie_status)
+        cookieLoggedIn = findViewById(R.id.cookie_logged_in)
+        cookieLoggedOut = findViewById(R.id.cookie_logged_out)
+        btnClearLogin = findViewById(R.id.btn_clear_login)
         usersInput = findViewById(R.id.users_input)
         timeInput = findViewById(R.id.time_input)
         msgInput = findViewById(R.id.msg_input)
@@ -301,6 +307,19 @@ class MainActivity : AppCompatActivity() {
             if (!Engine.isRunning()) { toast("请先启动引擎"); return@setOnClickListener }
             Engine.command("resetDay", null)
             log("INFO", "已重置今日状态")
+        }
+
+        btnClearLogin.setOnClickListener {
+            ConfigStore.saveCookie(this, "")
+            if (Engine.isRunning()) {
+                EngineService.stop(this)
+                log("INFO", "已清除登录信息，引擎已停止")
+            } else {
+                log("INFO", "已清除登录信息")
+            }
+            updateEngineUi()
+            showCookieMasked()
+            toast("已清除登录信息")
         }
 
         findViewById<TextView>(R.id.btn_login).setOnClickListener {
@@ -414,18 +433,20 @@ class MainActivity : AppCompatActivity() {
     }
 
     // ---------------- 登录状态 ----------------
-    /** 只展示登录状态（登录成功 / 已过期），不再把 Cookie 内容展示给用户；真实值始终存在 ConfigStore */
+    /** 只展示登录状态（登录成功 / 已过期），不再把 Cookie 内容展示给用户；真实值始终存在 ConfigStore。
+     *  已登录：状态 + 「清除登录」，隐藏输入区；未登录：只显示输入区 */
     private fun showCookieMasked() {
         val c = ConfigStore.getCookie(this)
+        cookieInput.setText("")
         if (c.isBlank()) {
-            cookieStatus.visibility = View.GONE
-            cookieInput.setText("")
+            cookieLoggedIn.visibility = View.GONE
+            cookieLoggedOut.visibility = View.VISIBLE
             return
         }
-        cookieStatus.visibility = View.VISIBLE
+        cookieLoggedOut.visibility = View.GONE
+        cookieLoggedIn.visibility = View.VISIBLE
         cookieStatus.text = "✅ 登录成功"
         cookieStatus.setTextColor(ContextCompat.getColor(this, R.color.dfh_success))
-        cookieInput.setText("")
     }
 
     // ---------------- 引擎自动启动 ----------------
@@ -613,12 +634,25 @@ class MainActivity : AppCompatActivity() {
                         toast(err ?: "下载失败")
                         log("ERROR", "更新下载失败：${err ?: "未知错误"}")
                     } else {
-                        log("SUCCESS", "已下载 v${release.version} 安装包，正在拉起安装器")
-                        if (Updater.install(this, apk)) {
-                            updateStatus.text = "已下载 v${release.version}，请按系统提示完成安装"
+                        // 终极兜底：安装前读 APK 的实际 versionName，与目标版本不符一律拒绝
+                        // （杜绝任何环节错位导致「通知 5.4.3、装出 5.4.2」）
+                        val apkVer = try {
+                            packageManager.getPackageArchiveInfo(apk.absolutePath, 0)?.versionName
+                        } catch (_: Throwable) { null }
+                        if (apkVer != release.version) {
+                            apk.delete()
+                            val msg = "安装包版本异常（得到 v$apkVer，目标 v${release.version}），已拒绝安装，请重试"
+                            updateStatus.text = "更新中断 · " + msg
+                            toast(msg)
+                            log("ERROR", msg)
                         } else {
-                            updateStatus.text = "请先允许「安装未知应用」，再点「检查更新」重试"
-                            toast("请允许本应用安装应用后重试")
+                            log("SUCCESS", "已下载 v${release.version} 安装包，正在拉起安装器")
+                            if (Updater.install(this, apk)) {
+                                updateStatus.text = "已下载 v${release.version}，请按系统提示完成安装"
+                            } else {
+                                updateStatus.text = "请先允许「安装未知应用」，再点「检查更新」重试"
+                                toast("请允许本应用安装应用后重试")
+                            }
                         }
                     }
                 }
@@ -1266,7 +1300,8 @@ class MainActivity : AppCompatActivity() {
                 }
             }
             "cookie_expired" -> {
-                cookieStatus.visibility = View.VISIBLE
+                cookieLoggedIn.visibility = View.VISIBLE
+                cookieLoggedOut.visibility = View.GONE
                 cookieStatus.text = "⚠ 登录已过期，请重新扫码登录"
                 cookieStatus.setTextColor(ContextCompat.getColor(this, R.color.dfh_error))
                 log("WARNING", "登录凭证已失效，请重新扫码登录")

@@ -20,6 +20,7 @@ contextBridge.exposeInMainWorld('api', {
   setDebugMode: enabled => ipcRenderer.invoke('set-debug-mode', enabled),
   updateCheck: () => ipcRenderer.invoke('update-check'),
   updateAction: action => ipcRenderer.invoke('update-action', action),
+  openExternal: url => ipcRenderer.invoke('open-external', url),
   onEvent: cb => {
     const handler = (_e, payload) => cb(payload);
     ipcRenderer.on('ui:event', handler);

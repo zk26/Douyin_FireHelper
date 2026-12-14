@@ -18,6 +18,11 @@ shell.openExternal = async url => {
     if (u.protocol === 'https:' && (u.hostname === 'www.douyin.com' || u.hostname === 'douyin.com')) {
       return originalOpenExternal(u.href);
     }
+    // 站内更新走不通时允许跳转 GitHub 官网发布页手动下载
+    if (u.protocol === 'https:' && u.hostname === 'github.com' &&
+        u.pathname.startsWith('/zk26/Douyin_FireHelper/')) {
+      return originalOpenExternal(u.href);
+    }
     if (u.protocol === 'https:' && externalAllowPrefixes.some(p => u.href.startsWith(p))) {
       return originalOpenExternal(u.href);
     }
@@ -426,7 +431,7 @@ function createUIWindow() {
     height: 760,
     minWidth: 760,
     minHeight: 600,
-    title: '抖音续火助手 v5.4.3',
+    title: '抖音续火助手 v5.4.4',
     icon: APP_ICON || undefined,
     backgroundColor: nativeTheme.shouldUseDarkColors ? '#0d0d1a' : '#f5f6fa',
     autoHideMenuBar: true,
@@ -459,7 +464,7 @@ function createUIWindow() {
 
 function createTray() {
   tray = new Tray(TRAY_ICON);
-  tray.setToolTip('抖音续火助手 v5.4.3');
+  tray.setToolTip('抖音续火助手 v5.4.4');
   const menu = Menu.buildFromTemplate([
     { label: '打开主界面', click: () => { if (!uiWin || uiWin.isDestroyed()) createUIWindow(); else { uiWin.show(); uiWin.focus(); } } },
     { type: 'separator' },
@@ -842,7 +847,10 @@ async function applyUpdate(reason) {
     setTimeout(() => { try { app.exit(0); } catch (_) { /* 忽略 */ } }, 2500);
     return true;
   } catch (e) {
+    // 下载/校验失败：所有站内线路都走不通时，引导用户去 GitHub 官网手动下载
+    const officialUrl = 'https://github.com/zk26/Douyin_FireHelper/releases/latest';
     updateProgress('error', `更新失败：${(e && e.message) || '未知错误'}（旧版本未受影响，可稍后重试）`);
+    sendToUI('update-failed', { url: officialUrl, version: info.version });
     updateBusy = false;
     return false;
   }
@@ -1336,6 +1344,18 @@ if (!gotLock) {
     } catch (_) {
       return { ok: false };
     }
+  });
+
+  ipcMain.handle('open-external', async (_e, url) => {
+    // shell.openExternal 内部白名单会拦非 douyin 链接；这里只放行本项目 GitHub 发布页
+    try {
+      const u = new URL(String(url));
+      if (u.hostname === 'github.com' && u.pathname.startsWith('/zk26/Douyin_FireHelper/')) {
+        await shell.openExternal(u.href);
+        return { ok: true };
+      }
+    } catch (_) { /* fallthrough */ }
+    return { ok: false };
   });
 
   ipcMain.handle('update-action', async (_e, action) => {

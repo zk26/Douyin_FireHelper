@@ -57,6 +57,7 @@ const els = {
   updateProgressText: $('updateProgressText'),
   updateChoices: $('updateChoices'),
   updateNow: $('updateNow'),
+  updateOfficial: $('updateOfficial'),
   updateLater: $('updateLater'),
   updateCancel: $('updateCancel'),
 };
@@ -1068,6 +1069,10 @@ function changelogLines(text) {
 function showUpdateModal(info) {
   if (!info || !info.version) return;
   pendingUpdateInfo = info;
+  lastFailedUrl = null;
+  els.updateOfficial.hidden = true;
+  els.updateNow.hidden = false;
+  els.updateNow.textContent = '现在更新';
   // 优先级最高：先把其它弹窗收起来
   els.closeModal.hidden = true;
   els.noticeModal.hidden = true;
@@ -1096,6 +1101,7 @@ function showUpdateModal(info) {
 /* 下载状态机：idle=未开始/失败恢复，downloading=下载进行中，installing=替换重启中。
    按钮与进度区的显隐只由这里决定，避免事件乱序把「现在更新」带回来 */
 let uiDownloadState = 'idle';
+let lastFailedUrl = null; // 更新失败时主进程给出的官网下载页
 function renderUpdateChrome() {
   const d = uiDownloadState;
   els.updateCancel.textContent = d === 'idle' ? '取消' : '取消下载';
@@ -1157,6 +1163,11 @@ function applyUpdateProgress(p) {
     els.updateProgressText.classList.add('error');
     els.updateProgressText.textContent = p.message || '更新失败';
     els.updateNow.textContent = '重试更新';
+    // 站内线路全走不通：亮出「前往官网下载」按钮（URL 由主进程在 update-failed 事件里给出）
+    els.updateOfficial.hidden = !lastFailedUrl;
+  } else {
+    els.updateOfficial.hidden = true;
+    lastFailedUrl = null;
   }
 }
 
@@ -1265,6 +1276,10 @@ function onEvent(event) {
       break;
     case 'update-progress':
       applyUpdateProgress(data);
+      break;
+    case 'update-failed':
+      // 站内更新失败：给出官网下载入口，用户手动下载也安全（GitHub 官方资产）
+      lastFailedUrl = (data && data.url) || null;
       break;
     case 'update-applied':
       // 程序即将退出并由新版本接管，仅保留状态展示
@@ -1484,6 +1499,11 @@ function bindButtons() {
       toast('没有待处理的更新，请先点击检查更新', 'error');
       hideUpdateModal();
     }
+  });
+  els.updateOfficial.addEventListener('click', () => {
+    if (!lastFailedUrl) return;
+    window.api.openExternal(lastFailedUrl);
+    toast('已打开 GitHub 发布页，下载后替换原程序即可');
   });
   els.updateLater.addEventListener('click', async () => {
     if (uiDownloadState === 'downloading') {

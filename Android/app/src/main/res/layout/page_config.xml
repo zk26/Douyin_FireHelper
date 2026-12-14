@@ -56,14 +56,46 @@
                 android:layout_marginTop="8dp"
                 android:text="扫码登录后会直接写入登录凭证，无需手动抓包" />
 
-            <!-- 登录状态：只展示「登录成功 / 已过期」，不再把 Cookie 内容展示给用户 -->
-            <TextView
-                android:id="@+id/cookie_status"
+            <!-- 已登录：只显示状态 + 清除登录按钮，绝不展示 Cookie 内容 -->
+            <LinearLayout
+                android:id="@+id/cookie_logged_in"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:textSize="13sp"
-                android:visibility="gone" />
+                android:layout_marginTop="10dp"
+                android:background="@drawable/bg_inset"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingStart="14dp"
+                android:paddingTop="10dp"
+                android:paddingEnd="10dp"
+                android:paddingBottom="10dp"
+                android:visibility="gone">
+
+                <TextView
+                    android:id="@+id/cookie_status"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="✅ 登录成功"
+                    android:textSize="13sp" />
+
+                <TextView
+                    android:id="@+id/btn_clear_login"
+                    style="@style/DfhButtonSecondary"
+                    android:layout_width="wrap_content"
+                    android:layout_height="38dp"
+                    android:minWidth="0dp"
+                    android:paddingStart="16dp"
+                    android:paddingEnd="16dp"
+                    android:text="清除登录" />
+            </LinearLayout>
+
+            <!-- 未登录：Cookie 输入框 + 扫码 / 保存 -->
+            <LinearLayout
+                android:id="@+id/cookie_logged_out"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical">
 
             <EditText
                 android:id="@+id/cookie_input"
@@ -105,6 +137,7 @@
                     android:layout_marginStart="10dp"
                     android:layout_weight="1"
                     android:text="保存 Cookie" />
+            </LinearLayout>
             </LinearLayout>
         </LinearLayout>
 

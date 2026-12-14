@@ -4,12 +4,17 @@ import android.content.Context
 import android.content.SharedPreferences
 
 /**
- * 本地持久化：Cookie + 主题偏好（其余配置由 userscript 自行持久化到页面 localStorage）。
+ * 本地持久化：Cookie / 主题 / 目标好友 / 发送时间 / 三条消息模板。
  */
 object ConfigStore {
     private const val PREFS = "dfh_prefs"
     private const val KEY_COOKIE = "cookie"
     private const val KEY_THEME = "theme"
+    private const val KEY_TARGETS = "target_users"
+    private const val KEY_SEND_TIME = "send_time"
+    private const val KEY_MSG_CUSTOM = "msg_custom"
+    private const val KEY_MSG_REIGNITE = "msg_reignite"
+    private const val KEY_MSG_EXPIRING = "msg_expiring"
 
     private fun prefs(ctx: Context): SharedPreferences =
         ctx.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -30,4 +35,35 @@ object ConfigStore {
     }
 
     fun getTheme(ctx: Context): String = prefs(ctx).getString(KEY_THEME, "auto") ?: "auto"
+
+    /** 目标好友（换行分隔，顺序与好友列表一致） */
+    fun saveTargets(ctx: Context, targets: String) {
+        prefs(ctx).edit().putString(KEY_TARGETS, targets).apply()
+    }
+
+    fun getTargets(ctx: Context): String = prefs(ctx).getString(KEY_TARGETS, "") ?: ""
+
+    fun saveSendTime(ctx: Context, time: String) {
+        prefs(ctx).edit().putString(KEY_SEND_TIME, time.trim()).apply()
+    }
+
+    fun getSendTime(ctx: Context): String = prefs(ctx).getString(KEY_SEND_TIME, "") ?: ""
+
+    fun saveMsgCustom(ctx: Context, msg: String) {
+        prefs(ctx).edit().putString(KEY_MSG_CUSTOM, msg).apply()
+    }
+
+    fun getMsgCustom(ctx: Context): String = prefs(ctx).getString(KEY_MSG_CUSTOM, "") ?: ""
+
+    fun saveMsgReignite(ctx: Context, msg: String) {
+        prefs(ctx).edit().putString(KEY_MSG_REIGNITE, msg).apply()
+    }
+
+    fun getMsgReignite(ctx: Context): String = prefs(ctx).getString(KEY_MSG_REIGNITE, "") ?: ""
+
+    fun saveMsgExpiring(ctx: Context, msg: String) {
+        prefs(ctx).edit().putString(KEY_MSG_EXPIRING, msg).apply()
+    }
+
+    fun getMsgExpiring(ctx: Context): String = prefs(ctx).getString(KEY_MSG_EXPIRING, "") ?: ""
 }

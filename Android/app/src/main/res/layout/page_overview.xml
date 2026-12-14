@@ -244,21 +244,10 @@
                     android:text="引擎控制" />
             </LinearLayout>
 
-            <TextView
-                android:id="@+id/btn_engine"
-                style="@style/DfhButtonPrimary"
-                android:layout_width="match_parent"
-                android:layout_height="50dp"
-                android:layout_marginTop="14dp"
-                android:drawableStart="@drawable/ic_fire"
-                android:drawablePadding="8dp"
-                android:drawableTint="#FFFFFFFF"
-                android:text="启动引擎" />
-
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="10dp"
+                android:layout_marginTop="14dp"
                 android:orientation="horizontal">
 
                 <TextView

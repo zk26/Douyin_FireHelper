@@ -79,6 +79,10 @@ class MainActivity : AppCompatActivity() {
     private lateinit var usersInput: EditText
     private lateinit var timeInput: EditText
     private lateinit var msgInput: EditText
+    private lateinit var msgReigniteInput: EditText
+    private lateinit var msgExpiringInput: EditText
+    /** 占位符 chip 插入到「最后聚焦」的消息输入框 */
+    private var lastMsgFocus: EditText? = null
 
     private lateinit var logText: TextView
     private lateinit var logScroll: ScrollView
@@ -150,6 +154,7 @@ class MainActivity : AppCompatActivity() {
         applyWindowInsets()
         setupActions()
         setupNavMotion()
+        restoreLocalConfig()
         fillConfigFromEngine()
         renderFriendGrid()
         updateThemeIcon()
@@ -225,6 +230,8 @@ class MainActivity : AppCompatActivity() {
         usersInput = findViewById(R.id.users_input)
         timeInput = findViewById(R.id.time_input)
         msgInput = findViewById(R.id.msg_input)
+        msgReigniteInput = findViewById(R.id.msg_input_reignite)
+        msgExpiringInput = findViewById(R.id.msg_input_expiring)
 
         logText = findViewById(R.id.log_text)
         logScroll = findViewById(R.id.log_scroll)
@@ -314,7 +321,15 @@ class MainActivity : AppCompatActivity() {
             log("SUCCESS", "Cookie 已保存")
         }
 
-        findViewById<TextView>(R.id.btn_apply_config).setOnClickListener { applyConfig() }
+        // 配置自动保存：不再有「应用配置」按钮，改动即存（引擎运行中才即时下发）
+        timeInput.setOnFocusChangeListener { _, hasFocus ->
+            if (!hasFocus) autoSaveConfig()
+        }
+        listOf(msgInput, msgReigniteInput, msgExpiringInput).forEach { input ->
+            input.setOnFocusChangeListener { v, hasFocus ->
+                if (hasFocus) lastMsgFocus = v as EditText else autoSaveConfig()
+            }
+        }
 
         findViewById<ImageView>(R.id.btn_clear_log).setOnClickListener {
             logLines.clear()
@@ -339,16 +354,20 @@ class MainActivity : AppCompatActivity() {
             findViewById<TextView>(id).setOnClickListener { timeInput.setText(value) }
         }
 
-        // 消息占位符插入
+        // 消息占位符插入：插到最后聚焦的模板输入框
         val msgChips = mapOf(
             R.id.chip_m1 to "[天数]",
             R.id.chip_m2 to "[重燃进度]",
-            R.id.chip_m3 to "[剩余天数]"
+            R.id.chip_m3 to "[剩余天数]",
+            R.id.chip_m4 to "[重燃当前]",
+            R.id.chip_m5 to "[重燃总数]"
         )
         msgChips.forEach { (id, token) ->
             findViewById<TextView>(id).setOnClickListener {
-                val start = msgInput.selectionStart.coerceAtLeast(0)
-                msgInput.text.insert(start, token)
+                val target = lastMsgFocus ?: msgInput
+                val start = target.selectionStart.coerceAtLeast(0)
+                target.text.insert(start, token)
+                autoSaveConfig()
             }
         }
     }
@@ -818,22 +837,44 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun applyConfig() {
+    /** 启动时把本地持久化的配置恢复到表单（目标好友 / 发送时间 / 三条模板） */
+    private fun restoreLocalConfig() {
+        val targets = ConfigStore.getTargets(this)
+        if (targets.isNotBlank() && usersInput.text.isBlank()) usersInput.setText(targets)
+        val time = ConfigStore.getSendTime(this)
+        if (time.isNotBlank() && timeInput.text.isBlank()) timeInput.setText(time)
+        val custom = ConfigStore.getMsgCustom(this)
+        if (custom.isNotBlank() && msgInput.text.isBlank()) msgInput.setText(custom)
+        val reignite = ConfigStore.getMsgReignite(this)
+        if (reignite.isNotBlank() && msgReigniteInput.text.isBlank()) msgReigniteInput.setText(reignite)
+        val expiring = ConfigStore.getMsgExpiring(this)
+        if (expiring.isNotBlank() && msgExpiringInput.text.isBlank()) msgExpiringInput.setText(expiring)
+    }
+
+    /** 配置改动即存：写本地持久化；引擎运行中时同步下发引擎 */
+    private fun autoSaveConfig() {
         val users = usersInput.text.toString()
         val time = timeInput.text.toString().trim()
         val msg = msgInput.text.toString()
+        val msgReignite = msgReigniteInput.text.toString()
+        val msgExpiring = msgExpiringInput.text.toString()
 
-        if (!Engine.isRunning()) { toast("请先启动引擎再下发配置"); return }
+        ConfigStore.saveTargets(this, users)
+        ConfigStore.saveSendTime(this, time)
+        ConfigStore.saveMsgCustom(this, msg)
+        ConfigStore.saveMsgReignite(this, msgReignite)
+        ConfigStore.saveMsgExpiring(this, msgExpiring)
+
+        if (!Engine.isRunning()) return
         if (users.isNotBlank()) {
             Engine.command("setTargetUsers", JSONObject().put("list", users).toString())
         }
         val cfg = JSONObject()
         if (time.isNotBlank()) cfg.put("sendTime", time)
         if (msg.isNotBlank()) cfg.put("customMessage", msg)
+        if (msgReignite.isNotBlank()) cfg.put("reigniteMessage", msgReignite)
+        if (msgExpiring.isNotBlank()) cfg.put("expiringMessage", msgExpiring)
         if (cfg.length() > 0) Engine.command("setConfig", cfg.toString())
-        log("SUCCESS", "配置已下发")
-        toast("配置已应用")
-        refreshSnapshot()
     }
 
     /** 引擎里已有的配置回填到表单，避免用户在手机上重复输入 */
@@ -855,6 +896,14 @@ class MainActivity : AppCompatActivity() {
             if (msgInput.text.isBlank()) {
                 val m = cfg.optString("customMessage", "")
                 if (m.isNotBlank()) msgInput.setText(m)
+            }
+            if (msgReigniteInput.text.isBlank()) {
+                val m = cfg.optString("reigniteMessage", "")
+                if (m.isNotBlank()) msgReigniteInput.setText(m)
+            }
+            if (msgExpiringInput.text.isBlank()) {
+                val m = cfg.optString("expiringMessage", "")
+                if (m.isNotBlank()) msgExpiringInput.setText(m)
             }
         }
     }
@@ -904,6 +953,7 @@ class MainActivity : AppCompatActivity() {
                     .split('\n').map { it.trim() }
                     .filter { it.isNotEmpty() && names.contains(it) }
                 usersInput.setText(keep.joinToString("\n"))
+                ConfigStore.saveTargets(this, keep.joinToString("\n"))
                 renderFriendGrid()
             }
         }
@@ -996,6 +1046,7 @@ class MainActivity : AppCompatActivity() {
         val ordered = friends.map { it.name }.filter { gridChecks[it]?.isChecked == true }
         val joined = ordered.joinToString("\n")
         usersInput.setText(joined)
+        ConfigStore.saveTargets(this, joined)
         updateFriendCount(friends)
         if (Engine.isRunning()) {
             Engine.command("setTargetUsers", JSONObject().put("list", joined).toString())

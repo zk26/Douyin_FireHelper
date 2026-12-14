@@ -1,16 +1,16 @@
 {
-  "version": "5.4.0",
-  "changelog": "- 解决了超多问题，并加了一条秋裤",
+  "version": "5.4.1",
+  "changelog": "- **手机端配置自动保存**：去掉「应用配置」按钮，发送时间与消息模板改完失焦即自动保存，无需手动点按钮\n- **手机端消息模板对齐电脑版**：新增三条状态模板——正常 / 重燃中（火花断过）/ 即将消失，各自支持对应占位符（[天数]、[重燃进度]、[重燃当前]、[重燃总数]、[剩余天数]）\n- **修复好友勾选丢失**：第二次进入应用后配置页勾选不再清零，勾选结果即时落盘、重启完整恢复\n- **引擎按钮移位**：概览页大按钮移除，「启动/停止引擎」改为配置页底部按钮\n- 换新火花图标",
   "userscript": {
     "meta": "https://gcore.jsdelivr.net/gh/zk26/Douyin_FireHelper@main/update/DouyinFireHelper.meta.js",
     "install": "https://gcore.jsdelivr.net/gh/zk26/Douyin_FireHelper@main/DouyinFireHelper.user.js"
   },
   "android": {
-    "url": "https://github.com/zk26/Douyin_FireHelper/releases/download/v5.4.0/DouyinFireHelper.apk",
+    "url": "https://github.com/zk26/Douyin_FireHelper/releases",
     "sha256": "ebaaa37b9a578c76a7d14e0f1aa7add8c095c7ab5b9234dc2b507119b5a6f60d"
   },
   "windows": {
-    "url": "https://github.com/zk26/Douyin_FireHelper/releases/download/v5.4.0/DouyinFireHelper.exe",
+    "url": "https://github.com/zk26/Douyin_FireHelper/releases",
     "sha256": "1fe9125fbdebf36573892e6529183eaa49289f24b47757ba2b1d807a0a9c2ec6"
   }
 }

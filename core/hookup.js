@@ -50,52 +50,81 @@
       name = String(name || '').trim();
       if (name && !seen.has(name)) { seen.add(name); users.push(name); }
     }
-    // 名字元素向上找几层就是会话条目；头像只在条目内部找，绝不跨条目（爬太高会把相邻会话的头像抓过来）。
-    // 返回值："url" 单人头像；"url1|url2|..." 群聊拼贴（2~4 张成员头像，UI 端拼成 2x2 显示）；"" 抓不到走首字徽章兜底
-    function avatarOf(nameEl) {
-      // 限定在会话条目内部找头像
-      var item = null;
-      try { item = nameEl.closest('[class*="onversation"]') || nameEl.closest('li'); } catch (e) { item = null; }
-      if (!item || item === document.body) {
-        item = nameEl;
-        for (var c = 0; c < 2 && item && item.parentElement && item.parentElement !== document.body; c++) item = item.parentElement;
+    // 头像抓取：不猜 DOM 结构/class 名，直接用「头像和名字在同一行」的几何事实定位。
+    // 全文档图片按 y 坐标分桶（会话条目高 ≥56px，桶容差 ±24px 绝不会跨条目），
+    // 名字所在桶内的头像尺寸图片就是本会话的：1 张 = 个人头像，2~4 张 = 群聊拼贴。
+    function buildRowMap() {
+      var rows = []; // { y, imgs: [] }
+      function bucketOf(cy) {
+        for (var i = 0; i < rows.length; i++) if (Math.abs(rows[i].y - cy) < 24) return i;
+        rows.push({ y: cy, imgs: [] });
+        return rows.length - 1;
       }
-      if (!item || item === document.body) return '';
-      // 收集条目内所有头像尺寸的图：群聊拼贴会在这里拿到 2~4 张成员头像
-      var imgs = item.querySelectorAll('img');
-      var big = [];
-      for (var k = 0; k < imgs.length && big.length < 4; k++) {
-        var im = imgs[k];
-        var rw = 0;
-        try { rw = im.getBoundingClientRect().width || 0; } catch (e) { rw = 0; }
-        var w = Math.max(rw, im.naturalWidth || 0, im.width || 0);
-        var cls = String((im.className && im.className.baseVal !== undefined) ? im.className.baseVal : (im.className || ''));
+      var all = document.querySelectorAll('img');
+      for (var k = 0; k < all.length; k++) {
+        var im = all[k];
+        var r = null;
+        try { r = im.getBoundingClientRect(); } catch (e) { r = null; }
+        if (!r || r.width < 4 || r.height < 4) continue;
         var srcAttr = String(im.currentSrc || im.src || im.getAttribute('data-src') || '');
-        // 火花/等级/勋章等小图标排除
-        if (/emoji|icon|badge|level|flame|spark|fire|honor/i.test(cls + ' ' + srcAttr)) continue;
-        if (w >= 20 && /^https?:/i.test(srcAttr)) big.push(srcAttr);
+        if (!/^(https?:|blob:)/i.test(srcAttr)) continue;
+        // 头像尺寸（≥20px）才算；火花/等级/勋章等小图标尺寸都在 20px 以下
+        var w = Math.max(r.width, im.naturalWidth || 0, im.width || 0);
+        if (w < 20) continue;
+        var idx = bucketOf(r.top + r.height / 2);
+        rows[idx].imgs.push(srcAttr);
       }
-      if (big.length === 1) return big[0];
-      if (big.length >= 2) return big.join('|');
-      // 单头像常以背景图实现：只在条目内找 class 明确含 avatar/head 的元素
-      var divs = item.querySelectorAll('[class*="avatar"], [class*="head"], [class*="portrait"], [class*="photo"]');
-      for (var d = 0; d < divs.length; d++) {
-        if (divs[d].contains(nameEl)) continue;
+      return rows;
+    }
+    function avatarOf(nameEl, rows) {
+      var nr = null;
+      try { nr = nameEl.getBoundingClientRect(); } catch (e) { nr = null; }
+      if (!nr) return '';
+      var cy = nr.top + nr.height / 2;
+      var best = null, bestDist = 24;
+      for (var i = 0; i < rows.length; i++) {
+        var d = Math.abs(rows[i].y - cy);
+        if (d < bestDist) { bestDist = d; best = rows[i]; }
+      }
+      if (best && best.imgs.length) {
+        // 去重后最多取 4 张（群聊拼贴）
+        var uniq = [];
+        for (var m = 0; m < best.imgs.length && uniq.length < 4; m++) {
+          if (uniq.indexOf(best.imgs[m]) < 0) uniq.push(best.imgs[m]);
+        }
+        return uniq.join('|');
+      }
+      // 背景图兜底：同行内任意非名字元素的 backgroundImage（轻量：只扫内联样式与 avatar 类）
+      var cand = document.querySelectorAll('[style*="background"], [class*="avatar"], [class*="head"]');
+      for (var j = 0; j < cand.length; j++) {
+        if (cand[j].contains(nameEl)) continue;
+        var cr = null;
+        try { cr = cand[j].getBoundingClientRect(); } catch (e) { cr = null; }
+        if (!cr || cr.width < 18 || cr.height < 18) continue;
+        if (Math.abs(cr.top + cr.height / 2 - cy) >= 24) continue;
         var bg = '';
-        try { bg = window.getComputedStyle(divs[d]).backgroundImage || ''; } catch (e) { bg = ''; }
-        var m = bg.match(/url\(["']?(.*?)["']?\)/);
-        if (m && m[1] && /^https?:/i.test(m[1])) return m[1];
+        try { bg = window.getComputedStyle(cand[j]).backgroundImage || ''; } catch (e) { bg = ''; }
+        var mm = bg.match(/url\(["']?(https?:[^"')]+)["']?\)/);
+        if (mm) return mm[1];
       }
       return '';
     }
     function scanVisible() {
+      // 每轮扫描先建一次「行 → 图片」索引，避免逐条目重复全文档 rect 计算
+      var rows = buildRowMap();
+      var hit = 0, total = 0;
       document.querySelectorAll(ITEM_SEL).forEach(function (el) {
         var name = String(el.textContent || '').trim();
         add(name);
+        if (!name) return;
+        total++;
         // 只在还没有有效头像时写入，避免后扫到的空值覆盖已抓到的真实头像
-        var got = name ? avatarOf(el) : '';
-        if (got && !avatars[name]) avatars[name] = got;
+        var got = avatarOf(el, rows);
+        if (got && !avatars[name]) { avatars[name] = got; hit++; }
       });
+      if (total > 0) {
+        try { console.log('[DFH] 头像抓取: ' + hit + '/' + total + ' 条目有图，共 ' + rows.length + ' 行候选'); } catch (e) {}
+      }
     }
     function apiUsers() {
       return app && app.chatUsers ? app.chatUsers.slice() : [];

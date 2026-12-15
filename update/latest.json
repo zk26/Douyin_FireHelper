@@ -1,16 +1,16 @@
 {
-  "version": "5.4.5",
-  "changelog": "- **修复同一用户被重复发送**：新增去重硬闸——3 分钟内同一用户不会收到两条相同消息（重试 / 状态机 / 脚本重注入任何竞态都不再刷屏）；发送未确认时清空输入框残留并明确走重试\n- **引擎状态全中文 + 显示当前用户**：修复手机端引擎状态显示英文（SearchingUser / SendMessage 等漏映射）；发送时状态直接显示「正在找 / 正在发 ×××」，名字过长自动省略",
+  "version": "5.4.6",
+  "changelog": "- **修复好友头像全部抓不到**：头像定位不再依赖 DOM 结构和 class 名，改为「与名字同行」的几何定位（会话条目高 ≥56px，行桶 ±24px 绝不跨条目）——个人抓单图、群聊抓同行 2~4 张拼贴；兼容懒加载和 blob: 图；获取好友时日志输出「头像抓取 X/Y」便于确认",
   "userscript": {
     "meta": "https://gcore.jsdelivr.net/gh/zk26/Douyin_FireHelper@main/update/DouyinFireHelper.meta.js",
     "install": "https://gcore.jsdelivr.net/gh/zk26/Douyin_FireHelper@main/DouyinFireHelper.user.js"
   },
   "android": {
-    "url": "https://github.com/zk26/Douyin_FireHelper/releases/download/v5.4.5/DouyinFireHelper.apk",
-    "sha256": "2417019854f927c53d57cd996cddf477a558c0b51a7086160a8fa78467fc258f"
+    "url": "https://github.com/zk26/Douyin_FireHelper/releases/download/v5.4.6/DouyinFireHelper.apk",
+    "sha256": "19c51c7380002b0953fe6b5fe803149fd8e09bc0b61e01b93edc417c1d40d77f"
   },
   "windows": {
-    "url": "https://github.com/zk26/Douyin_FireHelper/releases/download/v5.4.5/DouyinFireHelper.exe",
-    "sha256": "6c9afa04466228e5145f62d790a1d6d56957b85cebbc332194caa207947004c5"
+    "url": "https://github.com/zk26/Douyin_FireHelper/releases/download/v5.4.6/DouyinFireHelper.exe",
+    "sha256": "9fdb2806da8492a02c431efe4816180f0c7f0f48b8dbe91109096056721bc5cf"
   }
 }

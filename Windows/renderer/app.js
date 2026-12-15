@@ -96,6 +96,14 @@ let availableUsers = [];
 let selectedTargets = [];
 const friendsState = new Map(); // 账号id -> { available: [], selected: [] }：非当前账号卡片的好友状态
 const avatarStore = new Map();  // 好友名 -> 头像 URL：获取好友时顺带收集，缺失时用首字徽章兜底
+const sparkStore = new Map();   // 好友名 -> 火花天数：获取好友时从会话行名字右侧的火花图标旁解析
+
+function mergeSparks(sparks) {
+  if (!sparks || typeof sparks !== 'object') return;
+  Object.entries(sparks).forEach(([name, days]) => {
+    if (name && Number(days) > 0 && !sparkStore.has(name)) sparkStore.set(name, Number(days));
+  });
+}
 
 function mergeAvatars(avatars) {
   if (!avatars || typeof avatars !== 'object') return;
@@ -464,6 +472,7 @@ async function fetchUsers(target, silent = false) {
       }
       availableUsers = r.users.slice();
       mergeAvatars(r.avatars);
+      mergeSparks(r.sparks);
       if (Array.isArray(r.targets) && r.targets.length && !selectedTargets.length) selectedTargets = r.targets.slice();
       renderUserList();
       await validateTargetCount();
@@ -496,6 +505,7 @@ async function fetchUsers(target, silent = false) {
     }
     st.available = r.users.slice();
     mergeAvatars(r.avatars);
+    mergeSparks(r.sparks);
     if (Array.isArray(r.targets) && r.targets.length && !st.selected.length) st.selected = r.targets.slice();
     renderFriendsList(id);
     if (!silent) {
@@ -699,6 +709,14 @@ function renderFriendsListInto(listEl, countEl, available, selected) {
       const span = document.createElement('span');
       span.textContent = name;
       label.append(cb, avatarNode(name), span);
+      // 名字后跟火花状态（引擎从会话行「名字右侧的火花图标」解析的天数）；名字超长靠 CSS 截断、悬浮 title 显示全名
+      const days = sparkStore.get(name);
+      if (days > 0) {
+        const fire = document.createElement('span');
+        fire.className = 'user-fire';
+        fire.textContent = `🔥${days}`;
+        label.appendChild(fire);
+      }
       listEl.appendChild(label);
     });
   }

@@ -45,19 +45,21 @@
     var seen = new Set();
     var users = [];
     var avatars = {};
+    var sparks = {};
 
     function add(name) {
       name = String(name || '').trim();
       if (name && !seen.has(name)) { seen.add(name); users.push(name); }
     }
     // 头像抓取：不猜 DOM 结构/class 名，直接用「头像和名字在同一行」的几何事实定位。
-    // 全文档图片按 y 坐标分桶（会话条目高 ≥56px，桶容差 ±24px 绝不会跨条目），
-    // 名字所在桶内的头像尺寸图片就是本会话的：1 张 = 个人头像，2~4 张 = 群聊拼贴。
+    // 全文档图片按 y 坐标分桶（会话条目高 ≥56px，桶容差 ±24px 绝不会跨条目）。
+    // 抖音会话行结构是「头像｜火花图标｜名字」：头像在名字左侧（大图），
+    // 火花图标在名字右侧（小图）——用 x 坐标 + 尺寸双条件区分，火花不再被抓成头像。
     function buildRowMap() {
-      var rows = []; // { y, imgs: [] }
+      var rows = []; // { y, items: [{ src, x, w, el }] }
       function bucketOf(cy) {
         for (var i = 0; i < rows.length; i++) if (Math.abs(rows[i].y - cy) < 24) return i;
-        rows.push({ y: cy, imgs: [] });
+        rows.push({ y: cy, items: [] });
         return rows.length - 1;
       }
       var all = document.querySelectorAll('img');
@@ -68,11 +70,10 @@
         if (!r || r.width < 4 || r.height < 4) continue;
         var srcAttr = String(im.currentSrc || im.src || im.getAttribute('data-src') || '');
         if (!/^(https?:|blob:)/i.test(srcAttr)) continue;
-        // 头像尺寸（≥20px）才算；火花/等级/勋章等小图标尺寸都在 20px 以下
         var w = Math.max(r.width, im.naturalWidth || 0, im.width || 0);
-        if (w < 20) continue;
+        if (w < 12) continue;
         var idx = bucketOf(r.top + r.height / 2);
-        rows[idx].imgs.push(srcAttr);
+        rows[idx].items.push({ src: srcAttr, x: r.left + r.width / 2, w: w, el: im });
       }
       return rows;
     }
@@ -86,28 +87,54 @@
         var d = Math.abs(rows[i].y - cy);
         if (d < bestDist) { bestDist = d; best = rows[i]; }
       }
-      if (best && best.imgs.length) {
-        // 去重后最多取 4 张（群聊拼贴）
+      if (best && best.items.length) {
+        // 头像 = 同一行内、位于名字左侧、头像尺寸（≥24px）的图；火花等小图标（<24px）与名字右侧的图全部排除
         var uniq = [];
-        for (var m = 0; m < best.imgs.length && uniq.length < 4; m++) {
-          if (uniq.indexOf(best.imgs[m]) < 0) uniq.push(best.imgs[m]);
+        for (var m = 0; m < best.items.length && uniq.length < 4; m++) {
+          var it = best.items[m];
+          if (it.w < 24) continue;
+          if (it.x >= nr.left) continue; // 名字右侧 = 火花/状态图标区
+          if (uniq.indexOf(it.src) < 0) uniq.push(it.src);
         }
         return uniq.join('|');
       }
-      // 背景图兜底：同行内任意非名字元素的 backgroundImage（轻量：只扫内联样式与 avatar 类）
+      // 背景图兜底：同行内名字左侧的方形元素背景（轻量：只扫内联样式与 avatar 类）
       var cand = document.querySelectorAll('[style*="background"], [class*="avatar"], [class*="head"]');
       for (var j = 0; j < cand.length; j++) {
         if (cand[j].contains(nameEl)) continue;
         var cr = null;
         try { cr = cand[j].getBoundingClientRect(); } catch (e) { cr = null; }
-        if (!cr || cr.width < 18 || cr.height < 18) continue;
+        if (!cr || cr.width < 24 || cr.height < 24) continue;
         if (Math.abs(cr.top + cr.height / 2 - cy) >= 24) continue;
+        if (cr.left + cr.width / 2 >= nr.left) continue;
         var bg = '';
         try { bg = window.getComputedStyle(cand[j]).backgroundImage || ''; } catch (e) { bg = ''; }
         var mm = bg.match(/url\(["']?(https?:[^"')]+)["']?\)/);
         if (mm) return mm[1];
       }
       return '';
+    }
+    // 火花状态抓取：名字右侧同行的小图（火花图标）容器文本里的天数数字，如「🔥535」
+    function sparkOf(nameEl, rows) {
+      var nr = null;
+      try { nr = nameEl.getBoundingClientRect(); } catch (e) { nr = null; }
+      if (!nr) return 0;
+      var cy = nr.top + nr.height / 2;
+      var best = null, bestDist = 24;
+      for (var i = 0; i < rows.length; i++) {
+        var d = Math.abs(rows[i].y - cy);
+        if (d < bestDist) { bestDist = d; best = rows[i]; }
+      }
+      if (!best) return 0;
+      for (var m = 0; m < best.items.length; m++) {
+        var it = best.items[m];
+        if (it.w >= 24 || it.x <= nr.right || it.x > nr.right + 110) continue;
+        var txt = '';
+        try { txt = String(it.el.parentElement && it.el.parentElement.textContent || ''); } catch (e) { txt = ''; }
+        var num = txt.match(/\d{1,5}/);
+        if (num) return parseInt(num[0], 10) || 0;
+      }
+      return 0;
     }
     function scanVisible() {
       // 每轮扫描先建一次「行 → 图片」索引，避免逐条目重复全文档 rect 计算
@@ -121,9 +148,12 @@
         // 只在还没有有效头像时写入，避免后扫到的空值覆盖已抓到的真实头像
         var got = avatarOf(el, rows);
         if (got && !avatars[name]) { avatars[name] = got; hit++; }
+        // 火花天数（名字右侧小图标旁的数字），供好友列表显示「名字 🔥N」
+        var sp = sparkOf(el, rows);
+        if (sp > 0 && !sparks[name]) sparks[name] = sp;
       });
       if (total > 0) {
-        try { console.log('[DFH] 头像抓取: ' + hit + '/' + total + ' 条目有图，共 ' + rows.length + ' 行候选'); } catch (e) {}
+        try { console.log('[DFH] 头像抓取: ' + hit + '/' + total + ' 条目有图，火花 ' + Object.keys(sparks).length + ' 个'); } catch (e) {}
       }
     }
     function apiUsers() {
@@ -152,6 +182,7 @@
         resolve({
           users: users,
           avatars: avatars,
+          sparks: sparks,
           targets: targets,
           source: source,
           domCount: domCount,

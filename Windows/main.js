@@ -1,6 +1,6 @@
 'use strict';
 
-const { app, BrowserWindow, BrowserView, ipcMain, session, shell, Notification, Tray, Menu, nativeImage, nativeTheme } = require('electron');
+const { app, BrowserWindow, BrowserView, ipcMain, session, shell, Notification, Tray, Menu, nativeImage, nativeTheme, net } = require('electron');
 const fs = require('fs');
 const path = require('path');
 const https = require('https');
@@ -431,7 +431,7 @@ function createUIWindow() {
     height: 760,
     minWidth: 760,
     minHeight: 600,
-    title: '抖音续火助手 v5.4.6',
+    title: '抖音续火助手 v5.4.7',
     icon: APP_ICON || undefined,
     backgroundColor: nativeTheme.shouldUseDarkColors ? '#0d0d1a' : '#f5f6fa',
     autoHideMenuBar: true,
@@ -464,7 +464,7 @@ function createUIWindow() {
 
 function createTray() {
   tray = new Tray(TRAY_ICON);
-  tray.setToolTip('抖音续火助手 v5.4.6');
+  tray.setToolTip('抖音续火助手 v5.4.7');
   const menu = Menu.buildFromTemplate([
     { label: '打开主界面', click: () => { if (!uiWin || uiWin.isDestroyed()) createUIWindow(); else { uiWin.show(); uiWin.focus(); } } },
     { type: 'separator' },
@@ -563,48 +563,60 @@ function downloadUpdateFile(url, dest, onProgress) {
       if (depth > 5) return done(new Error('重定向过多'));
       let req;
       try {
-        req = https.get(u, {
-          headers: { 'Cache-Control': 'no-cache', 'User-Agent': 'douyin-fire-helper' },
-          timeout: 60000,
-        }, (res) => {
-          if ([301, 302, 303, 307, 308].includes(res.statusCode) && res.headers.location) {
-            res.resume();
-            return doGet(new URL(res.headers.location, u).href, depth + 1);
-          }
+        // Electron net 模块（Chromium 网络栈）：自动走系统代理——本机有代理时 Node https.get 直连会被墙，这里必须用 net
+        req = net.request({ method: 'GET', url: u, redirect: 'follow' });
+        req.setHeader('Cache-Control', 'no-cache');
+        req.setHeader('User-Agent', 'douyin-fire-helper');
+        const respTimer = setTimeout(() => {
+          try { req.abort(); } catch (_) { /* 忽略 */ }
+          done(new Error('下载超时（60 秒无响应）'));
+        }, 60000);
+        req.on('response', (res) => {
+          clearTimeout(respTimer);
           if (res.statusCode !== 200) {
-            res.resume();
             return done(new Error(`下载失败 HTTP ${res.statusCode}`));
           }
           const total = Number(res.headers['content-length']) || 0;
           let received = 0;
+          // 看门狗：20 秒无字节推进就掐掉本次连接换下一条线路（防止慢滴/假连接卡 0%）
+          let stallAt = Date.now();
+          let stallMark = 0;
+          const watchdog = setInterval(() => {
+            if (received > stallMark) { stallMark = received; stallAt = Date.now(); return; }
+            if (Date.now() - stallAt > 20000) {
+              try { req.abort(); } catch (_) { /* 忽略 */ }
+            }
+          }, 5000);
+          const clearWatchdog = () => { try { clearInterval(watchdog); } catch (_) { /* 忽略 */ } };
           const out = fs.createWriteStream(dest);
           // onProgress 返回 false 表示外部要求中止本次下载
           res.on('data', (c) => {
             received += c.length;
             try {
               if (onProgress(received, total) === false) {
-                try { req.destroy(new Error('已取消下载')); } catch (_) { /* 忽略 */ }
+                try { req.abort(); } catch (_) { /* 忽略 */ }
               }
             } catch (_) { /* 忽略 */ }
           });
           // 必须把响应体写入文件：只计数不写盘会让文件 0 字节且写流永不结束（进度停在 100% 卡死）
           res.pipe(out);
-          res.on('error', (e) => { try { out.destroy(); } catch (_) { /* 忽略 */ } done(e); });
+          res.on('error', (e) => { clearWatchdog(); try { out.destroy(); } catch (_) { /* 忽略 */ } done(e); });
           res.on('end', () => {
             if (total > 0 && received < total) {
+              clearWatchdog();
               try { out.destroy(); } catch (_) { /* 忽略 */ }
               return done(new Error(`下载不完整（${received}/${total} 字节）`));
             }
             out.end();
           });
-          out.on('error', done);
-          out.on('finish', () => out.close(() => done(null)));
+          out.on('error', (e) => { clearWatchdog(); done(e); });
+          out.on('finish', () => { clearWatchdog(); out.close(() => done(null)); });
         });
+        req.on('error', (e) => { clearTimeout(respTimer); done(e); });
+        req.end();
       } catch (e) {
         return done(e);
       }
-      req.on('timeout', () => { try { req.destroy(new Error('下载超时')); } catch (_) { /* 忽略 */ } });
-      req.on('error', done);
     };
     doGet(url, 0);
   });
@@ -635,36 +647,31 @@ function probeNodeSpeed(url, depth = 0) {
     if (depth > 5) return finish(Infinity);
     let req;
     try {
-      req = https.get(url, {
-        headers: {
-          'Cache-Control': 'no-cache',
-          'User-Agent': 'douyin-fire-helper',
-          Range: 'bytes=0-131071',
-        },
-        timeout: 6000,
-      }, (res) => {
-        if ([301, 302, 303, 307, 308].includes(res.statusCode) && res.headers.location) {
-          res.resume();
-          probeNodeSpeed(new URL(res.headers.location, url).href, depth + 1).then(finish);
-          return;
-        }
+      // 同样走 Electron net（系统代理）；redirect: follow 自动跟随 302，不再手动递归
+      req = net.request({ method: 'GET', url, redirect: 'follow' });
+      req.setHeader('Cache-Control', 'no-cache');
+      req.setHeader('User-Agent', 'douyin-fire-helper');
+      req.setHeader('Range', 'bytes=0-131071');
+      const timer = setTimeout(() => { try { req.abort(); } catch (_) { /* 忽略 */ } finish(Infinity); }, 6000);
+      req.on('response', (res) => {
         if (res.statusCode !== 200 && res.statusCode !== 206) {
-          res.resume();
+          clearTimeout(timer);
           return finish(Infinity);
         }
         let received = 0;
         res.on('data', (c) => {
           received += c.length;
           if (received >= 131072) {
-            try { req.destroy(); } catch (_) { /* 忽略 */ }
+            clearTimeout(timer);
+            try { req.abort(); } catch (_) { /* 忽略 */ }
             finish(Date.now() - startedAt);
           }
         });
-        res.on('end', () => finish(Date.now() - startedAt));
-        res.on('error', () => finish(Infinity));
+        res.on('end', () => { clearTimeout(timer); finish(Date.now() - startedAt); });
+        res.on('error', () => { clearTimeout(timer); finish(Infinity); });
       });
-      req.on('timeout', () => { try { req.destroy(new Error('测速超时')); } catch (_) { /* 忽略 */ } });
-      req.on('error', () => finish(Infinity));
+      req.on('error', () => { clearTimeout(timer); finish(Infinity); });
+      req.end();
     } catch (_) {
       finish(Infinity);
     }

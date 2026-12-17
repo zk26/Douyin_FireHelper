@@ -199,7 +199,7 @@ object Updater {
     private fun buildMirrors(url: String): List<String> {
         val list = mutableListOf(url)
         if (url.contains("github.com") || url.contains("githubusercontent.com")) {
-            listOf("https://ghfast.top/", "https://gh-proxy.com/").forEach { prefix ->
+            listOf("https://gh-proxy.com/").forEach { prefix ->
                 list.add(prefix + url)
             }
             // Gitee 保底：release 资产由 Actions（sync-release.yml）自动镜像，国内直连不超时

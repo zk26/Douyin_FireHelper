@@ -431,7 +431,7 @@ function createUIWindow() {
     height: 760,
     minWidth: 760,
     minHeight: 600,
-    title: '抖音续火助手 v5.4.10',
+    title: '抖音续火助手 v5.4.11',
     icon: APP_ICON || undefined,
     backgroundColor: nativeTheme.shouldUseDarkColors ? '#0d0d1a' : '#f5f6fa',
     autoHideMenuBar: true,
@@ -464,7 +464,7 @@ function createUIWindow() {
 
 function createTray() {
   tray = new Tray(TRAY_ICON);
-  tray.setToolTip('抖音续火助手 v5.4.10');
+  tray.setToolTip('抖音续火助手 v5.4.11');
   const menu = Menu.buildFromTemplate([
     { label: '打开主界面', click: () => { if (!uiWin || uiWin.isDestroyed()) createUIWindow(); else { uiWin.show(); uiWin.focus(); } } },
     { type: 'separator' },
@@ -620,7 +620,7 @@ function downloadUpdateFile(url, dest, onProgress) {
           out.on('error', (e) => { clearWatchdog(); done(e); });
           out.on('finish', () => { clearWatchdog(); out.close(() => done(null)); });
         });
-        req.on('error', (e) => { clearTimeout(respTimer); done(e); });
+        req.on('error', (e) => { clearTimeout(respTimer); clearWatchdog(); try { out.destroy(); } catch (_) { /* 忽略 */ } done(e); });
         req.end();
       } catch (e) {
         return done(e);
@@ -631,7 +631,7 @@ function downloadUpdateFile(url, dest, onProgress) {
 }
 
 /** GitHub 直链 + 国内加速镜像前缀 + Gitee Release 保底直链（镜像只转发 URL，内容仍由 sha256 兜底） */
-const MIRROR_PREFIXES = ['', 'https://ghfast.top/', 'https://gh-proxy.com/'];
+const MIRROR_PREFIXES = ['', 'https://gh-proxy.com/'];
 // Gitee 保底：release 资产由 Actions（sync-release.yml）自动镜像，国内直连不超时
 const GITEE_RELEASE_BASE = 'https://gitee.com/ikee002/Douyin_FireHelper/releases/download';
 function buildMirrorUrls(url) {
@@ -640,6 +640,17 @@ function buildMirrorUrls(url) {
   const m = url.match(/\/releases\/download\/(v[^/]+)\/([^/]+)$/);
   if (m) urls.push(`${GITEE_RELEASE_BASE}/${m[1]}/${m[2]}`);
   return urls;
+}
+
+/** 删除下载临时文件：写流刚 destroy 时句柄可能尚未释放（Windows EBUSY/EPERM），带重试 */
+async function safeUnlink(p, tries = 6) {
+  for (let i = 0; i < tries; i++) {
+    try { fs.unlinkSync(p); return true; } catch (e) {
+      if (e && e.code === 'ENOENT') return true;
+      await new Promise((r) => setTimeout(r, 250));
+    }
+  }
+  return false;
 }
 
 /**
@@ -710,6 +721,8 @@ function normalizeUpdateUrl(info) {
 
 async function downloadWithBestNode(url, tmpFile, sha256, onProgress) {
   const routes = buildMirrorUrls(url);
+  // 清掉上次失败残留的临时文件（可能被旧写流锁住，删不掉就直接复用覆盖）
+  await safeUnlink(tmpFile);
 
   updateProgress('probe', '正在选择最快下载节点…');
   const speeds = await Promise.all(routes.map(u => probeNodeSpeed(u)));
@@ -742,7 +755,7 @@ async function downloadWithBestNode(url, tmpFile, sha256, onProgress) {
       if (sha256) {
         const hash = crypto.createHash('sha256').update(fs.readFileSync(tmpFile)).digest('hex');
         if (hash !== String(sha256).toLowerCase()) {
-          try { fs.unlinkSync(tmpFile); } catch (_) { /* 忽略 */ }
+          await safeUnlink(tmpFile);
           lastErr = new Error('安装包校验失败（sha256 不匹配）');
           updateLog('WARNING', `线路 ${idx + 1} 校验未通过，切换下一条线路`);
           continue;
@@ -751,7 +764,7 @@ async function downloadWithBestNode(url, tmpFile, sha256, onProgress) {
       return { routeIndex: idx };
     } catch (e) {
       lastErr = e;
-      try { fs.unlinkSync(tmpFile); } catch (_) { /* 忽略 */ }
+      await safeUnlink(tmpFile);
       if (updateAbort.cancelled) return Promise.reject(new Error('已取消下载'));
       updateLog('WARNING', `线路 ${idx + 1} 下载失败：${(e && e.message) || e}，切换下一条线路`);
     }
@@ -778,6 +791,7 @@ function buildSwapScript(exePath, tmpFile, shortcutPath) {
   const lines = [
     "$ErrorActionPreference = 'Stop'",
     `function Log($m) { try { Add-Content -LiteralPath ${psStr(logPath)} -Value ('[' + (Get-Date -Format 'HH:mm:ss') + '] ' + $m) } catch {} }`,
+    'Log "start"',
     `try { Wait-Process -Id ${process.pid} -Timeout 120 -ErrorAction SilentlyContinue } catch {}`,
     `$exe = ${psStr(exePath)}`,
     `$new = ${psStr(tmpFile)}`,
@@ -868,9 +882,20 @@ async function applyUpdate(reason) {
     try { if (secureStore) secureStore.set('pendingUpdateVersion', info.version); } catch (_) { /* 忽略 */ }
 
     const script = Buffer.from(buildSwapScript(exePath, tmpFile, shortcutPath), 'utf16le').toString('base64');
-    spawn('powershell.exe',
+    // Electron 侧先写一条标记：日志里有它而没有 "start" 就说明 powershell 没起来
+    try {
+      fs.appendFileSync(path.join(app.getPath('temp'), 'DouyinFireHelper-swap.log'),
+        `[${new Date().toTimeString().slice(0, 8)}] [electron] swap 脚本已下发 (${path.basename(exePath)})\n`);
+    } catch (_) { /* 忽略 */ }
+    const ps = spawn('powershell.exe',
       ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', script],
       { detached: true, stdio: 'ignore', windowsHide: true }).unref();
+    ps.on('error', (e) => {
+      try {
+        fs.appendFileSync(path.join(app.getPath('temp'), 'DouyinFireHelper-swap.log'),
+          `[${new Date().toTimeString().slice(0, 8)}] [electron] powershell 启动失败: ${e.message}\n`);
+      } catch (_) { /* 忽略 */ }
+    });
 
     updateProgress('install', '下载完成，正在替换程序文件，稍后自动重启…');
     updateLog('INFO', `v${info.version} 已下载并开始替换（${reason}）`);

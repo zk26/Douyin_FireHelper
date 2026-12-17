@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         续火花助手
 // @namespace    http://tampermonkey.net/
-// @version      5.4.10
+// @version      5.4.11
 // @updateURL    https://gcore.jsdelivr.net/gh/zk26/Douyin_FireHelper@main/update/DouyinFireHelper.meta.js
 // @downloadURL  https://gcore.jsdelivr.net/gh/zk26/Douyin_FireHelper@main/DouyinFireHelper.user.js
 // @description  每天自动发送续火消息，支持多用户、火花天数识别、自动重试、后端回调、历史日志。
@@ -420,8 +420,8 @@
         await this.#pressEnter(si);
         this.#log.info(`已输入: ${username}`);
 
-        // P1: 轮询等待搜索结果出现（而非固定 sleep）
-        const item = await this.#waitForSearchResult(username, 3000);
+        // P1: 轮询等待搜索结果出现（而非固定 sleep；手机端搜索索引首查偏慢给足 5 秒）
+        const item = await this.#waitForSearchResult(username, 5000);
 
         // P1: 只有在没有任何匹配结果时才判定用户不存在
         if (!item && this.#checkNoUser()) {
@@ -463,9 +463,22 @@
             this.#dom.clickReal(again);
             editorReady = await this.#waitForChatReady(6000);
           }
+          // 手机端实测：有的好友点结果行会落到个人页/无反应，全屏找「发消息」按钮兜底
+          if (!editorReady) {
+            const btn = await this.#findChatBtn(1500);
+            if (btn) {
+              this.#log.warn('窗口仍未就绪，兜底点击「发消息」按钮');
+              this.#dom.clickReal(btn);
+              editorReady = await this.#waitForChatReady(4000);
+            }
+          }
         }
         if (!editorReady) {
-          this.#log.warn('聊天窗口未就绪');
+          // 记录点的是哪一行、有没有「发消息」按钮，远程定位「点了没反应」类问题
+          const dbg = item
+            ? `点了「${(item.textContent || '').trim().slice(0, 24)}」类名 ${String(item.className).slice(0, 50)}${this.#findButtonInResult(item) ? '（行内有发消息按钮）' : '（行内无发消息按钮）'}`
+            : '无匹配结果行';
+          this.#log.warn(`聊天窗口未就绪，${dbg}`);
           return { ok: false, error: '聊天窗口未打开', warmup: attempt === 0 };
         }
 

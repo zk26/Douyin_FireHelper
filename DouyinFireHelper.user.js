@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         续火花助手
 // @namespace    http://tampermonkey.net/
-// @version      5.4.7
+// @version      5.4.8
 // @updateURL    https://gcore.jsdelivr.net/gh/zk26/Douyin_FireHelper@main/update/DouyinFireHelper.meta.js
 // @downloadURL  https://gcore.jsdelivr.net/gh/zk26/Douyin_FireHelper@main/DouyinFireHelper.user.js
 // @description  每天自动发送续火消息，支持多用户、火花天数识别、自动重试、后端回调、历史日志。
@@ -469,9 +469,10 @@
           return { ok: false, error: '聊天窗口未打开', warmup: attempt === 0 };
         }
 
-        // P0: 验证聊天对象
-        if (!this.#verifyTarget(username)) {
+        // P0: 验证聊天对象 — 标题不对说明窗口没切换成功，返回失败交由上层重试
+        if (await this.#app.chatService.waitForChatTarget(username, 4000) === 'mismatch') {
           this.#log.warn(`聊天对象不匹配: 期望 ${username}`);
+          return { ok: false, error: '聊天对象不匹配', warmup: attempt === 0 };
         }
         this.#log.success(`已进入 ${username} 的聊天`);
         return { ok: true };
@@ -510,18 +511,6 @@
         }, { timeout, interval: 300 });
         return true;
       } catch (_) { return false; }
-    }
-
-    /** P0: 严格验证聊天对象 — 规范化后精确匹配，避免误发 */
-    #verifyTarget(username) {
-      const nameEl = document.querySelector('.RightPanelHeadertitleContainer [class*="title"]') ||
-                     document.querySelector('[class*="chat-title"]') ||
-                     document.querySelector('[class*="RightPanel"] [class*="name"]');
-      if (!nameEl) return true;
-      const chatName = this.#norm(nameEl.textContent);
-      const target = this.#norm(username);
-      // P0: 严格匹配 - 只允许完全相等
-      return chatName === target;
     }
 
     /** P1: 规范化字符串 — 去空格、去@、转小写 */
@@ -798,16 +787,28 @@
       if (list) { await Utils.sleep(300); list.scrollTop = 0; }
     }
 
-    /** P0: 验证当前聊天对象 — 严格匹配避免误发 */
-    verifyChatTarget(username) {
+    /** P0: 聊天对象匹配状态：match=匹配 / mismatch=标题存在但不匹配 / unknown=读不到标题 */
+    chatTargetState(username) {
       const nameEl = this.#dom.$('.RightPanelHeadertitleContainer [class*="title"]') ||
                       this.#dom.$('[class*="chat-title"]');
-      if (!nameEl) return true;
+      if (!nameEl) return 'unknown';
       const norm = s => (s || '').replace(/[\s@\-_]/g, '').toLowerCase();
       const chatName = norm(nameEl.textContent);
       const target = norm(username);
       // P0: 严格匹配 - 只允许完全相等
-      return chatName === target;
+      return chatName === target ? 'match' : 'mismatch';
+    }
+
+    /** P0: 等待聊天标题切换为目标用户（标题渲染常有延迟），超时返回最终状态 */
+    async waitForChatTarget(username, timeout = 5000) {
+      const start = Date.now();
+      let state = 'unknown';
+      while (Date.now() - start < timeout) {
+        state = this.chatTargetState(username);
+        if (state === 'match') return state;
+        await Utils.sleep(300);
+      }
+      return state;
     }
   }
 
@@ -859,6 +860,12 @@
       this.#log.info(`发送: ${username}`);
       this.#app.ui.setUserStatus(`发送中: ${username}`, null);
 
+      // P0: 发送前最终校验对话框目标，防止把消息发给停留在窗口里的上一个人
+      if (await this.#app.chatService.waitForChatTarget(username, 5000) === 'mismatch') {
+        this.#log.error(`对话框不是 ${username}，取消发送`);
+        return { ok: false, error: '聊天对象不匹配' };
+      }
+
       const fd = await this.#app.chatService.readFireDaysForUser(username);
       // 无论是否识别到天数，都更新 streak 状态
       this.#app.setStreak(username, fd);
@@ -868,10 +875,6 @@
         else this.#log.info(`${username} 火花天数: ${fd.days}`);
       } else {
         this.#log.info(`${username} 未识别到火花天数，将使用默认天数`);
-      }
-
-      if (!this.#app.chatService.verifyChatTarget(username)) {
-        this.#log.warn(`聊天对象不匹配: 期望 ${username}`);
       }
 
       let msg;

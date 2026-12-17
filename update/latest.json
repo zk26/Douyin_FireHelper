@@ -1,16 +1,16 @@
 {
-  "version": "5.4.12",
-  "changelog": "- 修复了一些bug",
+  "version": "5.4.13",
+  "changelog": "- **修复站内更新误报失败且不替换**：`spawn().unref()` 返回 undefined 导致更新误报「失败」；`detached: true` 会让 PowerShell 静默不执行任何脚本，而不 detached 子进程又随应用退出被带走——改用 `cmd /c start` 中转启动，替换脚本正常执行且跨退出存活（本机三组对照实测定位）\n- 更新日志时间线完整可查：已下发 → start → swapped → relaunched",
   "userscript": {
     "meta": "https://gcore.jsdelivr.net/gh/zk26/Douyin_FireHelper@main/update/DouyinFireHelper.meta.js",
     "install": "https://gcore.jsdelivr.net/gh/zk26/Douyin_FireHelper@main/DouyinFireHelper.user.js"
   },
   "android": {
-    "url": "https://github.com/zk26/Douyin_FireHelper/releases/download/v5.4.12/DouyinFireHelper.apk",
+    "url": "https://github.com/zk26/Douyin_FireHelper/releases",
     "sha256": "0df2f8af328af4f25cdb9979a751c1a1821e4911089d68c3d16b38b10a52e1b1"
   },
   "windows": {
-    "url": "https://github.com/zk26/Douyin_FireHelper/releases/download/v5.4.12/DouyinFireHelper.exe",
+    "url": "https://github.com/zk26/Douyin_FireHelper/releases",
     "sha256": "baaa1f55734f30bea84c5afa0e67c74ed59b88774bedf573b60ad926dc123add"
   }
 }

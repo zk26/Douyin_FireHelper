@@ -229,6 +229,11 @@ node scripts/verify-update.mjs
 
 ## 更新日志
 
+### v5.4.13
+
+- **修复站内更新误报失败且不替换**：`spawn().unref()` 返回 undefined 导致更新误报「失败」；`detached: true` 会让 PowerShell 静默不执行任何脚本，而不 detached 子进程又随应用退出被带走——改用 `cmd /c start` 中转启动，替换脚本正常执行且跨退出存活（本机三组对照实测定位）
+- 更新日志时间线完整可查：已下发 → start → swapped → relaunched
+
 ### v5.4.12
 
 - 修复了一些bug

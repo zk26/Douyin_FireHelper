@@ -431,7 +431,7 @@ function createUIWindow() {
     height: 760,
     minWidth: 760,
     minHeight: 600,
-    title: '抖音续火助手 v5.4.12',
+    title: '抖音续火助手 v5.4.13',
     icon: APP_ICON || undefined,
     backgroundColor: nativeTheme.shouldUseDarkColors ? '#0d0d1a' : '#f5f6fa',
     autoHideMenuBar: true,
@@ -464,7 +464,7 @@ function createUIWindow() {
 
 function createTray() {
   tray = new Tray(TRAY_ICON);
-  tray.setToolTip('抖音续火助手 v5.4.12');
+  tray.setToolTip('抖音续火助手 v5.4.13');
   const menu = Menu.buildFromTemplate([
     { label: '打开主界面', click: () => { if (!uiWin || uiWin.isDestroyed()) createUIWindow(); else { uiWin.show(); uiWin.focus(); } } },
     { type: 'separator' },
@@ -887,9 +887,16 @@ async function applyUpdate(reason) {
       fs.appendFileSync(path.join(app.getPath('temp'), 'DouyinFireHelper-swap.log'),
         `[${new Date().toTimeString().slice(0, 8)}] [electron] swap 脚本已下发 (${path.basename(exePath)})\n`);
     } catch (_) { /* 忽略 */ }
-    const ps = spawn('powershell.exe',
-      ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', script],
-      { detached: true, stdio: 'ignore', windowsHide: true }).unref();
+    // 本机实测两类坑（Node spawn powershell.exe）：
+    //   1) detached: true → PS 拿不到控制台，进程静默不执行任何脚本（换了 stdio/管道都一样）；
+    //   2) 不 detached → 子进程被父进程退出带走，替换脚本跑不完。
+    // 解法：cmd /c start 中转，让 PS 以独立新控制台启动——既执行又跨父进程退出存活。
+    // 注意 spawn().unref() 返回 undefined，不能链式接 .on()。
+    const ps = spawn('cmd.exe',
+      ['/c', 'start', '"DFH"', '/min', 'powershell.exe',
+        '-NoProfile', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden',
+        '-EncodedCommand', script],
+      { stdio: 'ignore', windowsHide: true });
     ps.on('error', (e) => {
       try {
         fs.appendFileSync(path.join(app.getPath('temp'), 'DouyinFireHelper-swap.log'),

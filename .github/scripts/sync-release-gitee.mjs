@@ -13,13 +13,21 @@
 //   - draft 记录直接跳过（旧 action 因为缺 tag_name 的 draft 崩过）
 // ============================================================
 
+// 上传改用 curl：Node 全局 fetch（undici）有 300 秒内置 bodyTimeout，
+// Gitee 上传大文件时连接建立后数据不流动，fetch 必在 305s 左右抛 "fetch failed"，
+// 脚本自己的 AbortController 超时（20 分钟）根本轮不到生效。curl 无此限制，
+// 且失败时能拿到 Gitee 的真实 HTTP 状态与响应体，便于定位 WAF 拦截。
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
 const GH = { owner: 'zk26', repo: 'Douyin_FireHelper' };
 const GE = { owner: 'ikee002', repo: 'Douyin_FireHelper' };
 const TOKEN = process.env.GITEE_TOKEN || '';
 const TARGET_TAG = (process.env.TARGET_TAG || '').trim();
 const API_TIMEOUT = 60_000;
 const ASSET_TIMEOUT = 15 * 60_000;
-const UPLOAD_TIMEOUT = 20 * 60_000;
 
 const started = Date.now();
 const log = (...a) => console.log(`[${((Date.now() - started) / 1000).toFixed(1)}s]`, ...a);
@@ -93,25 +101,48 @@ const UPLOAD_HEADERS = {
   Accept: 'application/json, text/plain, */*',
 };
 
+const UPLOAD_MAX_TIME = 1200; // curl --max-time（秒）
+const UPLOAD_PROC_TIMEOUT = 1300_000; // 子进程硬超时，略大于 curl 自身
+
 async function uploadAsset(relId, name, buf) {
-  for (let attempt = 1; attempt <= 3; attempt++) {
-    const form = new FormData();
-    form.append('file', new Blob([buf]), name);
-    try {
-      const res = await req(giteeApi(`/repos/${GE.owner}/${GE.repo}/releases/${relId}/attach-files`), {
-        method: 'POST',
-        headers: UPLOAD_HEADERS,
-        body: form,
-      }, UPLOAD_TIMEOUT);
-      if (res.ok) return;
-      const text = await res.text().catch(() => '');
-      if (attempt === 3) throw new Error(`上传失败 HTTP ${res.status} ${text.slice(0, 300)}`);
-      log(`  上传 ${name} 第 ${attempt} 次失败 HTTP ${res.status}，重试…`);
-    } catch (e) {
-      if (attempt === 3) throw e;
-      log(`  上传 ${name} 第 ${attempt} 次异常：${e.message}，重试…`);
+  const tmp = path.join(os.tmpdir(), `dfh-upload-${Date.now()}-${name}`);
+  const respFile = `${tmp}.resp`;
+  fs.writeFileSync(tmp, buf);
+  try {
+    for (let attempt = 1; attempt <= 3; attempt++) {
+      const url = giteeApi(`/repos/${GE.owner}/${GE.repo}/releases/${relId}/attach-files`);
+      try {
+        const codeStr = execFileSync('curl', [
+          '-sS',
+          '--connect-timeout', '30',
+          '--max-time', String(UPLOAD_MAX_TIME),
+          '-o', respFile,
+          '-w', '%{http_code}',
+          '-X', 'POST',
+          '-H', `User-Agent: ${UPLOAD_HEADERS['User-Agent']}`,
+          '-H', `Referer: ${UPLOAD_HEADERS.Referer}`,
+          '-H', 'Accept: application/json, text/plain, */*',
+          '-F', `file=@${tmp};filename=${name}`,
+          url,
+        ], { timeout: UPLOAD_PROC_TIMEOUT, encoding: 'utf8' });
+        const code = parseInt(String(codeStr).trim(), 10);
+        if (code >= 200 && code < 300) return;
+        const body = fs.readFileSync(respFile, 'utf8').slice(0, 500);
+        if (attempt === 3) throw new Error(`上传失败 HTTP ${code} ${body}`);
+        log(`  上传 ${name} 第 ${attempt} 次失败 HTTP ${code}，响应：${body.slice(0, 200)}`);
+      } catch (e) {
+        // curl 非零退出（超时/连接中断）也会走到这里，把已有响应体一并带出来
+        let body = '';
+        try { body = fs.readFileSync(respFile, 'utf8').slice(0, 500); } catch (_) { /* 无响应体 */ }
+        const msg = body ? `${e.message.split('\n')[0]} ${body}` : e.message.split('\n')[0];
+        if (attempt === 3) throw new Error(`上传失败：${msg}`);
+        log(`  上传 ${name} 第 ${attempt} 次异常：${msg}，重试…`);
+      }
+      await new Promise((r) => setTimeout(r, 5000 * attempt));
     }
-    await new Promise((r) => setTimeout(r, 5000 * attempt));
+  } finally {
+    fs.rmSync(tmp, { force: true });
+    fs.rmSync(respFile, { force: true });
   }
 }
 

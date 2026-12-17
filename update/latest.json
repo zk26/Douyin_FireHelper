@@ -1,16 +1,16 @@
 {
   "version": "5.4.10",
-  "changelog": "- **修复手机端「聊天对象不匹配」误判**：手机端窗口窄，聊天标题可能被截断少一个字，严格相等校验导致反复重试耗尽（Oil/ATP 每人卡 20 秒）；标题是目标昵称前缀也视为匹配，与天数读取的宽松策略对齐\n- **不匹配时记录实际标题**：日志显示「期望 X，实际 Y」，标题差异一眼可查\n- 标题过滤省略号；反向不放宽，避免「张三」误配「张三丰」",
+  "changelog": "- **修复手机端「聊天对象不匹配」误判**：手机端窗口窄，聊天标题可能被截断少一个字，严格相等校验导致反复重试耗尽（每人卡 20 秒）；标题是目标昵称前缀也视为匹配，与天数读取的宽松策略对齐\n- **不匹配时记录实际标题**：日志显示「期望 X，实际 Y」，标题差异一眼可查\n- 标题过滤省略号；反向不放宽，避免「张三」误配「张三丰」",
   "userscript": {
     "meta": "https://gcore.jsdelivr.net/gh/zk26/Douyin_FireHelper@main/update/DouyinFireHelper.meta.js",
     "install": "https://gcore.jsdelivr.net/gh/zk26/Douyin_FireHelper@main/DouyinFireHelper.user.js"
   },
   "android": {
-    "url": "https://github.com/zk26/Douyin_FireHelper/releases/download/v5.4.10/DouyinFireHelper.apk",
+    "url": "https://github.com/zk26/Douyin_FireHelper/releases",
     "sha256": "3eaeb194bcba709415bd568abac0fc7bea687288229bada5a4d706f2914f99e9"
   },
   "windows": {
-    "url": "https://github.com/zk26/Douyin_FireHelper/releases/download/v5.4.10/DouyinFireHelper.exe",
+    "url": "https://github.com/zk26/Douyin_FireHelper/releases",
     "sha256": "ad01d0dfca9c309d60fde96f79b96fe66a72438202436b042bc9c3cf578d144e"
   }
 }

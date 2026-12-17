@@ -1,16 +1,16 @@
 {
-  "version": "5.4.8",
-  "changelog": "- **修复发送前不校验对话框**：发送前强制校验聊天窗口标题是否为目标好友，标题渲染延迟会等待最多 5 秒，对不上直接取消发送——不再出现「同一个人连收多条、其他人漏发却显示完成」\n- **聊天窗口切换校验**：搜索点击后若窗口标题不是目标好友，判定切换失败并返回重试；重试用尽如实计入失败，最终显示「完成 成功X 失败Y」",
+  "version": "5.4.9",
+  "changelog": "- **修复更新替换脚本 PS5.1 兼容问题**：本机实测 `Split-Path -LiteralPath` 参数集解析失败，会导致更新后无法自动重启、桌面快捷方式创建失败；路径拆分全部改用 `[System.IO.Path]`，快捷方式与重启复用同一 `$workdir` 变量\n- **修复便携版更新写错位置**：便携版运行时 `app.getPath('exe')` 指向 TEMP 解包副本，改用 `PORTABLE_EXECUTABLE_FILE` 真实路径定位下载与替换目标\n- **替换脚本更可靠**：旧 exe 挪成 `.old` 备份、替换成功才删除，任一步失败自动回滚；全程写日志到 `%TEMP%\\DouyinFireHelper-swap.log` 可追溯",
   "userscript": {
     "meta": "https://gcore.jsdelivr.net/gh/zk26/Douyin_FireHelper@main/update/DouyinFireHelper.meta.js",
     "install": "https://gcore.jsdelivr.net/gh/zk26/Douyin_FireHelper@main/DouyinFireHelper.user.js"
   },
   "android": {
-    "url": "https://github.com/zk26/Douyin_FireHelper/releases/download/v5.4.8/DouyinFireHelper.apk",
+    "url": "https://github.com/zk26/Douyin_FireHelper/releases",
     "sha256": "a072b2938b3d47480bc75e6ee05375c17d53c768bf9ad28988f0065c7b99acdb"
   },
   "windows": {
-    "url": "https://github.com/zk26/Douyin_FireHelper/releases/download/v5.4.8/DouyinFireHelper.exe",
+    "url": "https://github.com/zk26/Douyin_FireHelper/releases",
     "sha256": "0c7fc4acf17a8259243d97806d2c5b1a1b9947b1b61aa51c0581f9d89b28a9d8"
   }
 }

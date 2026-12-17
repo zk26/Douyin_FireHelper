@@ -431,7 +431,7 @@ function createUIWindow() {
     height: 760,
     minWidth: 760,
     minHeight: 600,
-    title: '抖音续火助手 v5.4.8',
+    title: '抖音续火助手 v5.4.9',
     icon: APP_ICON || undefined,
     backgroundColor: nativeTheme.shouldUseDarkColors ? '#0d0d1a' : '#f5f6fa',
     autoHideMenuBar: true,
@@ -464,7 +464,7 @@ function createUIWindow() {
 
 function createTray() {
   tray = new Tray(TRAY_ICON);
-  tray.setToolTip('抖音续火助手 v5.4.8');
+  tray.setToolTip('抖音续火助手 v5.4.9');
   const menu = Menu.buildFromTemplate([
     { label: '打开主界面', click: () => { if (!uiWin || uiWin.isDestroyed()) createUIWindow(); else { uiWin.show(); uiWin.focus(); } } },
     { type: 'separator' },
@@ -536,9 +536,17 @@ function updateProgress(stage, message, extra) {
   updateLog(stage === 'error' ? 'WARNING' : 'INFO', message);
 }
 
+/** 便携版（electron-builder portable）运行时会把应用解包到 TEMP 执行，
+ *  app.getPath('exe') 指向 TEMP 副本而非真实安装位置——替换/下载必须用真实 exe 路径 */
+function realExePath() {
+  const p = process.env.PORTABLE_EXECUTABLE_FILE;
+  try { if (p && fs.existsSync(p)) return p; } catch (_) { /* 忽略 */ }
+  return app.getPath('exe');
+}
+
 /** 下载目录：优先本软件所在目录；不可写（如装在 Program Files）则退回系统临时目录 */
 function pickDownloadDir() {
-  const exeDir = path.dirname(app.getPath('exe'));
+  const exeDir = path.dirname(realExePath());
   try {
     fs.accessSync(exeDir, fs.constants.W_OK);
     return exeDir;
@@ -757,42 +765,61 @@ const psStr = (s) => `'${String(s).replace(/'/g, "''")}'`;
 /**
  * 生成「等进程退出 → 换新 exe →（按需）建桌面快捷方式 → 重启」的独立 PowerShell 脚本。
  * 用 -EncodedCommand（UTF-16LE base64）执行，避免中文路径的批处理编码问题。
+ * 替换用 Move-Item 两步走（旧 exe 先挪成 .old 备份、新 exe 挪进来）。
+ * 本机 PS5.1 实测三类坑，脚本已全部规避：
+ *   1) Rename-Item -LiteralPath + 变量/表达式 -NewName → 参数集解析失败；
+ *   2) Split-Path -LiteralPath（任何用法）→ 参数集解析失败，路径拆分一律用 [System.IO.Path]；
+ *   3) cmdlet 参数值内联括号表达式 → 同类参数集失败，必须先算进变量。
+ * 步骤全程写日志到 %TEMP%\DouyinFireHelper-swap.log，失败可追溯；
+ * 旧 exe 备份（.old）只在替换成功后才删除，任何一步失败都会保留回滚能力。
  */
 function buildSwapScript(exePath, tmpFile, shortcutPath) {
-  const leaf = `(Split-Path -LiteralPath ${psStr(exePath)} -Leaf)`;
+  const logPath = path.join(app.getPath('temp'), 'DouyinFireHelper-swap.log');
   const lines = [
     "$ErrorActionPreference = 'Stop'",
-    `try { Wait-Process -Id ${process.pid} -Timeout 90 -ErrorAction SilentlyContinue } catch {}`,
+    `function Log($m) { try { Add-Content -LiteralPath ${psStr(logPath)} -Value ('[' + (Get-Date -Format 'HH:mm:ss') + '] ' + $m) } catch {} }`,
+    `try { Wait-Process -Id ${process.pid} -Timeout 120 -ErrorAction SilentlyContinue } catch {}`,
     `$exe = ${psStr(exePath)}`,
     `$new = ${psStr(tmpFile)}`,
-    '$ok = $false',
-    'for ($i = 0; $i -lt 20 -and -not $ok; $i++) {',
-    '  try {',
-    `    if (Test-Path -LiteralPath ($exe + '.old')) { Remove-Item -LiteralPath ($exe + '.old') -Force }`,
-    `    Rename-Item -LiteralPath $exe -NewName (${leaf} + '.old') -Force`,
-    '    try {',
-    '      Move-Item -LiteralPath $new -Destination $exe -Force',
-    '      $ok = $true',
-    '    } catch {',
-    `      Rename-Item -LiteralPath ($exe + '.old') -NewName (${leaf}) -Force`,
-    '      throw',
-    '    }',
-    '  } catch { Start-Sleep -Milliseconds 500 }',
+    '$old = $exe + \'.old\'',
+    '$workdir = [System.IO.Path]::GetDirectoryName($exe)',
+    // 1. 旧 exe 挪成 .old 备份（重试 60 次 × 500ms）；仅当 exe 本体还在时才清理历史残留 .old
+    '$renamed = $false',
+    'for ($i = 0; $i -lt 60 -and -not $renamed; $i++) {',
+    '  try { Move-Item -LiteralPath $exe -Destination $old -Force; $renamed = $true }',
+    '  catch {',
+    '    if ((Test-Path -LiteralPath $old) -and (Test-Path -LiteralPath $exe)) { try { Remove-Item -LiteralPath $old -Force } catch {} }',
+    '    Start-Sleep -Milliseconds 500',
+    '  }',
     '}',
-    'if (-not $ok) { exit 1 }',
-    `try { Remove-Item -LiteralPath ($exe + '.old') -Force -ErrorAction SilentlyContinue } catch {}`,
+    'if (-not $renamed) { Log "move-old failed"; exit 1 }',
+    // 2. 新 exe 挪进来（重试）；失败则回滚旧 exe
+    '$moved = $false',
+    'for ($i = 0; $i -lt 60 -and -not $moved; $i++) {',
+    '  try { Move-Item -LiteralPath $new -Destination $exe -Force; $moved = $true }',
+    '  catch { Start-Sleep -Milliseconds 500 }',
+    '}',
+    'if (-not $moved) { Log "move-new failed, rollback"; try { Move-Item -LiteralPath $old -Destination $exe -Force } catch {}; exit 1 }',
+    'Log "swapped"',
+    // 3. 替换成功才删除旧备份
+    'try { Remove-Item -LiteralPath $old -Force -ErrorAction SilentlyContinue } catch {}',
   ];
   if (shortcutPath) {
     lines.push('try {',
       '  $ws = New-Object -ComObject WScript.Shell',
       `  $lnk = $ws.CreateShortcut(${psStr(shortcutPath)})`,
       '  $lnk.TargetPath = $exe',
-      '  $lnk.WorkingDirectory = Split-Path -LiteralPath $exe -Parent',
+      '  $lnk.WorkingDirectory = $workdir',
       '  $lnk.IconLocation = $exe + \',0\'',
       '  $lnk.Save()',
       '} catch {}');
   }
-  lines.push('try { Start-Process -FilePath $exe -WorkingDirectory (Split-Path -LiteralPath $exe -Parent) } catch {}');
+  lines.push(
+    // PS5.1 下 Start-Process 的参数值不能内联括号表达式（参数集解析失败），必须先算进变量；
+    // 路径拆分用已算好的 $workdir（Split-Path -LiteralPath 在本机 PS5.1 参数集解析失败，禁用）
+    'try { Start-Process -FilePath $exe -WorkingDirectory $workdir; Log "relaunched" } catch { Log ("relaunch failed: " + $_.Exception.Message) }',
+    'Log "done"',
+  );
   return lines.join('\n');
 }
 
@@ -812,7 +839,7 @@ async function applyUpdate(reason) {
   clearTimeout(updateIdleTimer);
   updateAbort.cancelled = false;
   try {
-    const exePath = app.getPath('exe');
+    const exePath = realExePath();
     const exeDir = path.dirname(exePath);
     const dir = pickDownloadDir();
     const tmpFile = path.join(dir, `${path.basename(exePath)}.下载中.tmp`);

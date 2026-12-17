@@ -443,7 +443,8 @@
 
         // P0: 验证聊天对象 — 标题不对说明窗口没切换成功，返回失败交由上层重试
         if (await this.#app.chatService.waitForChatTarget(username, 4000) === 'mismatch') {
-          this.#log.warn(`聊天对象不匹配: 期望 ${username}`);
+          const actual = this.#app.chatService.currentChatTitle();
+          this.#log.warn(`聊天对象不匹配: 期望 ${username}，实际 ${actual || '(读不到)'}`);
           return { ok: false, error: '聊天对象不匹配', warmup: attempt === 0 };
         }
         this.#log.success(`已进入 ${username} 的聊天`);
@@ -764,11 +765,21 @@
       const nameEl = this.#dom.$('.RightPanelHeadertitleContainer [class*="title"]') ||
                       this.#dom.$('[class*="chat-title"]');
       if (!nameEl) return 'unknown';
-      const norm = s => (s || '').replace(/[\s@\-_]/g, '').toLowerCase();
+      const norm = s => (s || '').replace(/[\s@\-_…⋯]/g, '').toLowerCase();
       const chatName = norm(nameEl.textContent);
       const target = norm(username);
-      // P0: 严格匹配 - 只允许完全相等
-      return chatName === target ? 'match' : 'mismatch';
+      if (chatName === target) return 'match';
+      // 手机端窗口窄，标题可能被截断少一个字（用户实测）：标题是目标名的前缀也视为匹配；
+      // 反向不放宽——标题比目标多字时仍算 mismatch，避免「张三」误配「张三丰」
+      if (chatName && target.startsWith(chatName)) return 'match';
+      return 'mismatch';
+    }
+
+    /** 读取当前聊天窗口标题原文（用于不匹配时写日志定位差异），读不到返回 null */
+    currentChatTitle() {
+      const nameEl = this.#dom.$('.RightPanelHeadertitleContainer [class*="title"]') ||
+                      this.#dom.$('[class*="chat-title"]');
+      return nameEl ? (nameEl.textContent || '').trim() : null;
     }
 
     /** P0: 等待聊天标题切换为目标用户（标题渲染常有延迟），超时返回最终状态 */
@@ -834,7 +845,8 @@
 
       // P0: 发送前最终校验对话框目标，防止把消息发给停留在窗口里的上一个人
       if (await this.#app.chatService.waitForChatTarget(username, 5000) === 'mismatch') {
-        this.#log.error(`对话框不是 ${username}，取消发送`);
+        const actual = this.#app.chatService.currentChatTitle();
+        this.#log.error(`对话框不是 ${username}（实际 ${actual || '(读不到)'}），取消发送`);
         return { ok: false, error: '聊天对象不匹配' };
       }
 

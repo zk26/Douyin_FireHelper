@@ -110,7 +110,7 @@ async function uploadAsset(relId, name, buf) {
   fs.writeFileSync(tmp, buf);
   try {
     for (let attempt = 1; attempt <= 3; attempt++) {
-      const url = giteeApi(`/repos/${GE.owner}/${GE.repo}/releases/${relId}/attach-files`);
+      const url = giteeApi(`/repos/${GE.owner}/${GE.repo}/releases/${relId}/attach_files`);
       try {
         const codeStr = execFileSync('curl', [
           '-sS',

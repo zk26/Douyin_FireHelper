@@ -184,6 +184,29 @@ async function pruneOldReleases(releases, protectTags) {
   log(`配额清理完成：共删除 ${freed} 个历史 Release（保留最新 ${KEEP_RELEASES} 个）`);
 }
 
+const GH_DL_HEADERS = ['-H', 'User-Agent: dfh-release-sync'];
+
+async function downloadToTmp(url, dest) {
+  for (let attempt = 1; attempt <= 3; attempt++) {
+    try {
+      execFileSync('curl', [
+        '-sSfL',
+        '--connect-timeout', '30',
+        '--max-time', String(Math.floor(ASSET_TIMEOUT / 1000)),
+        ...GH_DL_HEADERS,
+        '-o', dest,
+        url,
+      ], { timeout: ASSET_TIMEOUT + 60_000 });
+      if (fs.existsSync(dest) && fs.statSync(dest).size > 0) return;
+      throw new Error('下载结果为空');
+    } catch (e) {
+      if (attempt === 3) throw e;
+      log(`  下载重试（第 ${attempt} 次：${String(e.message).split('\n')[0].slice(0, 120)}）`);
+      await new Promise((r) => setTimeout(r, 5000 * attempt));
+    }
+  }
+}
+
 async function syncOne(rel) {
   log(`处理 ${rel.tag_name}（GitHub 资产 ${rel.assets.length} 个）`);
   let gitee = await getGiteeRelease(rel.tag_name);
@@ -200,12 +223,16 @@ async function syncOne(rel) {
   }
   for (const a of todo) {
     log(`  下载 ${a.name}（${(a.size / 1048576).toFixed(1)} MB）…`);
-    const res = await req(a.browser_download_url, { headers: { 'User-Agent': 'dfh-release-sync' }, redirect: 'follow' }, ASSET_TIMEOUT);
-    if (!res.ok) throw new Error(`下载 ${a.name} 失败 HTTP ${res.status}`);
-    const buf = Buffer.from(await res.arrayBuffer());
-    log(`  下载完成 ${(buf.length / 1048576).toFixed(1)} MB，上传到 Gitee…`);
-    await uploadAsset(gitee.id, a.name, buf);
-    log(`  ✓ 已上传 ${a.name}`);
+    const tmpDl = path.join(os.tmpdir(), `dfh-dl-${Date.now()}-${a.name}`);
+    try {
+      await downloadToTmp(a.browser_download_url, tmpDl);
+      const buf = fs.readFileSync(tmpDl);
+      log(`  下载完成 ${(buf.length / 1048576).toFixed(1)} MB，上传到 Gitee…`);
+      await uploadAsset(gitee.id, a.name, buf);
+      log(`  ✓ 已上传 ${a.name}`);
+    } finally {
+      fs.rmSync(tmpDl, { force: true });
+    }
   }
 }
 

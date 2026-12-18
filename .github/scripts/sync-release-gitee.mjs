@@ -28,6 +28,9 @@ const TOKEN = process.env.GITEE_TOKEN || '';
 const TARGET_TAG = (process.env.TARGET_TAG || '').trim();
 const API_TIMEOUT = 60_000;
 const ASSET_TIMEOUT = 15 * 60_000;
+// Gitee 仓库附件总配额 1 GB（含发行版附件）。历史版本资产全量保留必然撑爆，
+// 上传会整包传完再被 400 拒绝。保底源只需最近几个版本可下载，多余的自动清理。
+const KEEP_RELEASES = Math.max(1, parseInt(process.env.GITEE_KEEP_RELEASES || '3', 10));
 
 const started = Date.now();
 const log = (...a) => console.log(`[${((Date.now() - started) / 1000).toFixed(1)}s]`, ...a);
@@ -101,8 +104,8 @@ const UPLOAD_HEADERS = {
   Accept: 'application/json, text/plain, */*',
 };
 
-const UPLOAD_MAX_TIME = 1200; // curl --max-time（秒）
-const UPLOAD_PROC_TIMEOUT = 1300_000; // 子进程硬超时，略大于 curl 自身
+const UPLOAD_MAX_TIME = 9000; // curl --max-time（秒）：实测管道 ~11KB/s，81MB exe 需约 2 小时
+const UPLOAD_PROC_TIMEOUT = 9300_000; // 子进程硬超时，略大于 curl 自身
 
 async function uploadAsset(relId, name, buf) {
   const tmp = path.join(os.tmpdir(), `dfh-upload-${Date.now()}-${name}`);
@@ -146,6 +149,40 @@ async function uploadAsset(relId, name, buf) {
   }
 }
 
+async function listGiteeReleases() {
+  const out = [];
+  for (let page = 1; page <= 20; page++) {
+    const res = await req(giteeApi(`/repos/${GE.owner}/${GE.repo}/releases?per_page=100&page=${page}`));
+    if (!res.ok) throw new Error(`列 Gitee Release 失败 HTTP ${res.status}`);
+    const arr = await res.json();
+    if (!Array.isArray(arr) || !arr.length) break;
+    out.push(...arr);
+    if (arr.length < 100) break;
+  }
+  // 创建时间倒序，保证「最新 K 个」判断不受接口排序影响
+  out.sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
+  return out;
+}
+
+async function pruneOldAssets(releases, protectTags) {
+  const protect = new Set(protectTags);
+  const keep = new Set(releases.slice(0, KEEP_RELEASES).map((r) => r.tag_name));
+  let freed = 0;
+  for (const rel of releases) {
+    if (protect.has(rel.tag_name) || keep.has(rel.tag_name)) continue;
+    for (const a of rel.assets || []) {
+      try {
+        const res = await req(giteeApi(`/repos/${GE.owner}/${GE.repo}/releases/${rel.id}/attach_files/${a.id}`), { method: 'DELETE' });
+        if (res.ok) { freed++; log(`  清理 ${rel.tag_name} 的 ${a.name}`); }
+        else log(`  清理 ${rel.tag_name} 的 ${a.name} 失败 HTTP ${res.status}`);
+      } catch (e) {
+        log(`  清理 ${rel.tag_name} 的 ${a.name} 异常：${e.message}`);
+      }
+    }
+  }
+  log(`配额清理完成：共删除 ${freed} 个历史资产（保留最新 ${KEEP_RELEASES} 个版本）`);
+}
+
 async function syncOne(rel) {
   log(`处理 ${rel.tag_name}（GitHub 资产 ${rel.assets.length} 个）`);
   let gitee = await getGiteeRelease(rel.tag_name);
@@ -183,6 +220,14 @@ async function main() {
     targets = all.slice(0, 1);
   }
   log(`共 ${all.length} 个正式 Release，本次同步 ${targets.length} 个：${targets.map((t) => t.tag_name).join(', ')}`);
+
+  // 上传前先腾配额：Gitee 附件总配额 1 GB，历史资产不清理必然 400
+  try {
+    const giteeReleases = await listGiteeReleases();
+    await pruneOldAssets(giteeReleases, targets.map((t) => t.tag_name));
+  } catch (e) {
+    log(`配额清理失败（继续尝试上传）：${e.message}`);
+  }
 
   let failed = 0;
   for (const rel of targets) {

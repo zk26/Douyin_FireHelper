@@ -164,23 +164,24 @@ async function listGiteeReleases() {
   return out;
 }
 
-async function pruneOldAssets(releases, protectTags) {
+async function pruneOldReleases(releases, protectTags) {
+  // 直接删除保留窗口外的整个 Gitee Release：单个附件的 DELETE attach_files 实测
+  // 恒 404（文档在但行为不符），整删 Release 是文档确认且必然释放配额的方式。
+  // 只删 Release 不删 tag，历史源码归档不受影响；保底源仅需最新几个版本可下载。
   const protect = new Set(protectTags);
   const keep = new Set(releases.slice(0, KEEP_RELEASES).map((r) => r.tag_name));
   let freed = 0;
   for (const rel of releases) {
     if (protect.has(rel.tag_name) || keep.has(rel.tag_name)) continue;
-    for (const a of rel.assets || []) {
-      try {
-        const res = await req(giteeApi(`/repos/${GE.owner}/${GE.repo}/releases/${rel.id}/attach_files/${a.id}`), { method: 'DELETE' });
-        if (res.ok) { freed++; log(`  清理 ${rel.tag_name} 的 ${a.name}`); }
-        else log(`  清理 ${rel.tag_name} 的 ${a.name} 失败 HTTP ${res.status}`);
-      } catch (e) {
-        log(`  清理 ${rel.tag_name} 的 ${a.name} 异常：${e.message}`);
-      }
+    try {
+      const res = await req(giteeApi(`/repos/${GE.owner}/${GE.repo}/releases/${rel.id}`), { method: 'DELETE' });
+      if (res.ok) { freed++; log(`  已删除 ${rel.tag_name}（及其 ${((rel.assets || []).length)} 个附件）`); }
+      else log(`  删除 ${rel.tag_name} 失败 HTTP ${res.status}`);
+    } catch (e) {
+      log(`  删除 ${rel.tag_name} 异常：${e.message}`);
     }
   }
-  log(`配额清理完成：共删除 ${freed} 个历史资产（保留最新 ${KEEP_RELEASES} 个版本）`);
+  log(`配额清理完成：共删除 ${freed} 个历史 Release（保留最新 ${KEEP_RELEASES} 个）`);
 }
 
 async function syncOne(rel) {
@@ -224,7 +225,7 @@ async function main() {
   // 上传前先腾配额：Gitee 附件总配额 1 GB，历史资产不清理必然 400
   try {
     const giteeReleases = await listGiteeReleases();
-    await pruneOldAssets(giteeReleases, targets.map((t) => t.tag_name));
+    await pruneOldReleases(giteeReleases, targets.map((t) => t.tag_name));
   } catch (e) {
     log(`配额清理失败（继续尝试上传）：${e.message}`);
   }

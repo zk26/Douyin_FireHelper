@@ -392,8 +392,17 @@
         await this.#pressEnter(si);
         this.#log.info(`已输入: ${username}`);
 
-        // P1: 轮询等待搜索结果出现（而非固定 sleep；手机端搜索索引首查偏慢给足 5 秒）
-        const item = await this.#waitForSearchResult(username, 5000);
+        // 手机端实测：回车事件可能不触发搜索。先短等 2.5 秒，无果就找「搜索」提交按钮兜底，
+        // 再给足 5 秒等结果（首查索引偏慢）
+        let item = await this.#waitForSearchResult(username, 2500);
+        if (!item) {
+          const sBtn = this.#findSearchSubmit();
+          if (sBtn) {
+            this.#log.warn('回车后无结果，点击「搜索」提交按钮兜底');
+            this.#dom.clickReal(sBtn);
+          }
+        }
+        if (!item) item = await this.#waitForSearchResult(username, 5000);
 
         // P1: 只有在没有任何匹配结果时才判定用户不存在
         if (!item && this.#checkNoUser()) {
@@ -419,7 +428,9 @@
           } else {
             const candidates = this.#dom.$$('[class*="SearchPanelitem"], [class*="search-result"], [class*="SearchResult"], [class*="item"], [class*="Item"]').filter(el => this.#isVisible(el));
             const sample = candidates.slice(0, 5).map(el => String(el.className || el.tagName).slice(0, 80)).join(' | ');
-            this.#log.warn(`未匹配到搜索结果，可见候选 ${candidates.length} 个${sample ? '，类名: ' + sample : ''}`);
+            // 搜索框当前值：确认输入是否真的落进去了（setReactVal/typeChars 在 WebView 可能失效）
+            const siVal = String(si.value !== undefined && si.value !== null ? si.value : (si.textContent || '')).trim();
+            this.#log.warn(`未匹配到搜索结果，搜索框当前值「${siVal.slice(0, 24) || '(空)'}」${siVal ? '' : '（输入疑似未落框）'}，可见候选 ${candidates.length} 个${sample ? '，类名: ' + sample : ''}`);
             this.#dom.setReactVal(si, '');
             return { ok: false, error: '未找到聊天按钮', warmup: attempt === 0 };
           }
@@ -548,6 +559,18 @@
         const item = this.#findSearchResult(username);
         if (item) return item;
         await Utils.sleep(150);
+      }
+      return null;
+    }
+
+    /** 查找搜索面板里的提交按钮（「搜索 / 查找」字样），不存在返回 null */
+    #findSearchSubmit() {
+      const panel = document.querySelector('[class*="SearchPanel"], [class*="search-panel"]');
+      const scope = panel || document;
+      for (const btn of scope.querySelectorAll('button, [role="button"], [class*="btn"], [class*="Btn"]')) {
+        if (btn.offsetParent === null) continue;
+        const t = (btn.textContent || '').trim();
+        if (t === '搜索' || t === '查找') return btn;
       }
       return null;
     }

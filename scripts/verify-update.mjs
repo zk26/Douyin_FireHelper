@@ -334,9 +334,9 @@ check(11, 'Android 走系统安装器（非静默安装）+ sha256；Windows 不
 });
 
 // ------------------------------------------------------------
-// 14. Android 注入资产与 core / 猴管 源逐字节一致
+// 14. Android 注入资产与 core 源一致（v5.4.14 起双端脚本拆分，user.js 为手机端独立源）
 // ------------------------------------------------------------
-check(14, 'Android assets 与 core / 猴管 源一致', () => {
+check(14, 'Android assets 与 core 源一致（user.js 已拆分为手机端独立源）', () => {
   const assetsDir = path.join(ROOT, 'Android', 'app', 'src', 'main', 'assets');
   const shim = read(path.join(ROOT, 'core', 'gm-shim.js'));
   if (shim.includes('@DFH_VERSION@')) throw new Error('core/gm-shim.js 版本号占位符未注入');
@@ -344,10 +344,7 @@ check(14, 'Android assets 与 core / 猴管 源一致', () => {
     throw new Error(`core/gm-shim.js 版本号 ≠ VERSION=${VERSION}`);
   }
   if (!fs.existsSync(assetsDir)) return 'gm-shim 版本已注入（无 Android assets 目录）';
-  const end = userjsSrc.indexOf(META_END);
-  if (end === -1) throw new Error('user.js 缺少元数据块');
   const expect = {
-    'user.js': userjsSrc.slice(end + META_END.length),
     'gm-shim.js': shim,
     'hookup.js': read(path.join(ROOT, 'core', 'hookup.js')),
   };
@@ -357,8 +354,12 @@ check(14, 'Android assets 与 core / 猴管 源一致', () => {
     if (!fs.existsSync(file)) { bad.push(`${name} 缺失`); continue; }
     if (read(file) !== content) bad.push(`${name} 与源不一致`);
   }
+  // 手机端独立源：只查存在与基本完整性（不再与桌面端逐字节一致）
+  const mobileUserjs = path.join(assetsDir, 'user.js');
+  if (!fs.existsSync(mobileUserjs)) bad.push('user.js（手机端独立源）缺失');
+  else if (read(mobileUserjs).length < 1000) bad.push('user.js（手机端独立源）疑似为空');
   if (bad.length) throw new Error(bad.join('; '));
-  return 'gm-shim 版本已注入；user.js / gm-shim.js / hookup.js 全部同步';
+  return 'gm-shim 版本已注入；gm-shim.js / hookup.js 同步；user.js 独立源完整';
 });
 
 // ------------------------------------------------------------

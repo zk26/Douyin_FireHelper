@@ -18,8 +18,8 @@
 // 另外把 core/update-check.js 内联进 user.js 的标记区，保证「唯一算法实现」
 // 同时被油猴端和 Windows 端使用。
 //
-// 还负责把注入资产同步到 Android/app/src/main/assets（user.js 去元数据头、
-// gm-shim.js、hookup.js），保证手机端不会落后于 core/ 与 猴管/ 的源。
+// 还负责把 gm-shim.js / hookup.js 同步到 Android/app/src/main/assets。
+// 注意：Android 的 user.js 是手机端独立源（v5.4.14 起双端脚本拆分），不再由桌面源生成。
 //
 // 零依赖：只用 Node 内置模块。
 // ============================================================
@@ -161,15 +161,9 @@ function writeMeta(userjsSrc) {
 }
 
 // ------------------------------------------------------------
-// 5. Android 注入资产（Engine.kt 直接拼这三份，必须与源逐字节一致）
+// 5. Android 注入资产（Engine.kt 直接拼这三份；user.js 为手机端独立源，只同步 shim/hookup）
 // ------------------------------------------------------------
 const SHIM_VERSION_TOKEN = '@DFH_VERSION@';
-
-function stripMetaBlock(source) {
-  const end = source.indexOf(META_END);
-  if (end === -1) throw new Error('user.js 缺少 ==/UserScript== 结束标记');
-  return source.slice(end + META_END.length);
-}
 
 function injectGmShim(version) {
   if (!fs.existsSync(P.gmShim)) return;
@@ -183,17 +177,16 @@ function injectGmShim(version) {
   changed.push('core/gm-shim.js');
 }
 
-function androidAssetSources(userjsSrc) {
+function androidAssetSources() {
   return {
-    'user.js': stripMetaBlock(userjsSrc),
     'gm-shim.js': fs.readFileSync(P.gmShim, 'utf8'),
     'hookup.js': fs.readFileSync(P.hookup, 'utf8'),
   };
 }
 
-function syncAndroidAssets(userjsSrc) {
+function syncAndroidAssets() {
   if (!fs.existsSync(P.androidAssets)) return;
-  for (const [name, content] of Object.entries(androidAssetSources(userjsSrc))) {
+  for (const [name, content] of Object.entries(androidAssetSources())) {
     const file = path.join(P.androidAssets, name);
     const current = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : null;
     if (current === content) continue;
@@ -368,10 +361,15 @@ function verify(version) {
   }
 
   if (fs.existsSync(P.androidAssets)) {
-    for (const [name, content] of Object.entries(androidAssetSources(userjs))) {
+    for (const [name, content] of Object.entries(androidAssetSources())) {
       const file = path.join(P.androidAssets, name);
       if (!fs.existsSync(file)) { errors.push(`Android assets 缺少 ${name}`); continue; }
       if (fs.readFileSync(file, 'utf8') !== content) errors.push(`Android assets/${name} 与源不一致`);
+    }
+    // 手机端独立源只做存在性检查（行为由 git 与运行日志管理，不与桌面端比对）
+    const mobileUserjs = path.join(P.androidAssets, 'user.js');
+    if (!fs.existsSync(mobileUserjs) || fs.readFileSync(mobileUserjs, 'utf8').length < 1000) {
+      errors.push('Android assets/user.js（手机端独立源）缺失或为空');
     }
   }
 
@@ -403,7 +401,7 @@ const userjsSrc = injectUserjs(version);
 writePublicUserjs(userjsSrc);
 writeMeta(userjsSrc);
 injectGmShim(version);
-syncAndroidAssets(userjsSrc);
+syncAndroidAssets();
 const latest = writeLatest(version);
 injectAndroid(version);
 injectWindows(version);

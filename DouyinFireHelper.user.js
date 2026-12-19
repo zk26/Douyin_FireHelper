@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         续火花助手
 // @namespace    http://tampermonkey.net/
-// @version      5.4.13
+// @version      5.4.14
 // @updateURL    https://gcore.jsdelivr.net/gh/zk26/Douyin_FireHelper@main/update/DouyinFireHelper.meta.js
 // @downloadURL  https://gcore.jsdelivr.net/gh/zk26/Douyin_FireHelper@main/DouyinFireHelper.user.js
 // @description  每天自动发送续火消息，支持多用户、火花天数识别、自动重试、后端回调、历史日志。
@@ -420,8 +420,8 @@
         await this.#pressEnter(si);
         this.#log.info(`已输入: ${username}`);
 
-        // P1: 轮询等待搜索结果出现（而非固定 sleep；手机端搜索索引首查偏慢给足 5 秒）
-        const item = await this.#waitForSearchResult(username, 5000);
+        // P1: 轮询等待搜索结果出现（而非固定 sleep）
+        const item = await this.#waitForSearchResult(username, 3000);
 
         // P1: 只有在没有任何匹配结果时才判定用户不存在
         if (!item && this.#checkNoUser()) {
@@ -463,30 +463,15 @@
             this.#dom.clickReal(again);
             editorReady = await this.#waitForChatReady(6000);
           }
-          // 手机端实测：有的好友点结果行会落到个人页/无反应，全屏找「发消息」按钮兜底
-          if (!editorReady) {
-            const btn = await this.#findChatBtn(1500);
-            if (btn) {
-              this.#log.warn('窗口仍未就绪，兜底点击「发消息」按钮');
-              this.#dom.clickReal(btn);
-              editorReady = await this.#waitForChatReady(4000);
-            }
-          }
         }
         if (!editorReady) {
-          // 记录点的是哪一行、有没有「发消息」按钮，远程定位「点了没反应」类问题
-          const dbg = item
-            ? `点了「${(item.textContent || '').trim().slice(0, 24)}」类名 ${String(item.className).slice(0, 50)}${this.#findButtonInResult(item) ? '（行内有发消息按钮）' : '（行内无发消息按钮）'}`
-            : '无匹配结果行';
-          this.#log.warn(`聊天窗口未就绪，${dbg}`);
+          this.#log.warn('聊天窗口未就绪');
           return { ok: false, error: '聊天窗口未打开', warmup: attempt === 0 };
         }
 
-        // P0: 验证聊天对象 — 标题不对说明窗口没切换成功，返回失败交由上层重试
-        if (await this.#app.chatService.waitForChatTarget(username, 4000) === 'mismatch') {
-          const actual = this.#app.chatService.currentChatTitle();
-          this.#log.warn(`聊天对象不匹配: 期望 ${username}，实际 ${actual || '(读不到)'}`);
-          return { ok: false, error: '聊天对象不匹配', warmup: attempt === 0 };
+        // P0: 验证聊天对象
+        if (!this.#verifyTarget(username)) {
+          this.#log.warn(`聊天对象不匹配: 期望 ${username}`);
         }
         this.#log.success(`已进入 ${username} 的聊天`);
         return { ok: true };
@@ -525,6 +510,18 @@
         }, { timeout, interval: 300 });
         return true;
       } catch (_) { return false; }
+    }
+
+    /** P0: 严格验证聊天对象 — 规范化后精确匹配，避免误发 */
+    #verifyTarget(username) {
+      const nameEl = document.querySelector('.RightPanelHeadertitleContainer [class*="title"]') ||
+                     document.querySelector('[class*="chat-title"]') ||
+                     document.querySelector('[class*="RightPanel"] [class*="name"]');
+      if (!nameEl) return true;
+      const chatName = this.#norm(nameEl.textContent);
+      const target = this.#norm(username);
+      // P0: 严格匹配 - 只允许完全相等
+      return chatName === target;
     }
 
     /** P1: 规范化字符串 — 去空格、去@、转小写 */
@@ -801,38 +798,16 @@
       if (list) { await Utils.sleep(300); list.scrollTop = 0; }
     }
 
-    /** P0: 聊天对象匹配状态：match=匹配 / mismatch=标题存在但不匹配 / unknown=读不到标题 */
-    chatTargetState(username) {
+    /** P0: 验证当前聊天对象 — 严格匹配避免误发 */
+    verifyChatTarget(username) {
       const nameEl = this.#dom.$('.RightPanelHeadertitleContainer [class*="title"]') ||
                       this.#dom.$('[class*="chat-title"]');
-      if (!nameEl) return 'unknown';
-      const norm = s => (s || '').replace(/[\s@\-_…⋯]/g, '').toLowerCase();
+      if (!nameEl) return true;
+      const norm = s => (s || '').replace(/[\s@\-_]/g, '').toLowerCase();
       const chatName = norm(nameEl.textContent);
       const target = norm(username);
-      if (chatName === target) return 'match';
-      // 手机端窗口窄，标题可能被截断少一个字（用户实测）：标题是目标名的前缀也视为匹配；
-      // 反向不放宽——标题比目标多字时仍算 mismatch，避免「张三」误配「张三丰」
-      if (chatName && target.startsWith(chatName)) return 'match';
-      return 'mismatch';
-    }
-
-    /** 读取当前聊天窗口标题原文（用于不匹配时写日志定位差异），读不到返回 null */
-    currentChatTitle() {
-      const nameEl = this.#dom.$('.RightPanelHeadertitleContainer [class*="title"]') ||
-                      this.#dom.$('[class*="chat-title"]');
-      return nameEl ? (nameEl.textContent || '').trim() : null;
-    }
-
-    /** P0: 等待聊天标题切换为目标用户（标题渲染常有延迟），超时返回最终状态 */
-    async waitForChatTarget(username, timeout = 5000) {
-      const start = Date.now();
-      let state = 'unknown';
-      while (Date.now() - start < timeout) {
-        state = this.chatTargetState(username);
-        if (state === 'match') return state;
-        await Utils.sleep(300);
-      }
-      return state;
+      // P0: 严格匹配 - 只允许完全相等
+      return chatName === target;
     }
   }
 
@@ -884,13 +859,6 @@
       this.#log.info(`发送: ${username}`);
       this.#app.ui.setUserStatus(`发送中: ${username}`, null);
 
-      // P0: 发送前最终校验对话框目标，防止把消息发给停留在窗口里的上一个人
-      if (await this.#app.chatService.waitForChatTarget(username, 5000) === 'mismatch') {
-        const actual = this.#app.chatService.currentChatTitle();
-        this.#log.error(`对话框不是 ${username}（实际 ${actual || '(读不到)'}），取消发送`);
-        return { ok: false, error: '聊天对象不匹配' };
-      }
-
       const fd = await this.#app.chatService.readFireDaysForUser(username);
       // 无论是否识别到天数，都更新 streak 状态
       this.#app.setStreak(username, fd);
@@ -900,6 +868,10 @@
         else this.#log.info(`${username} 火花天数: ${fd.days}`);
       } else {
         this.#log.info(`${username} 未识别到火花天数，将使用默认天数`);
+      }
+
+      if (!this.#app.chatService.verifyChatTarget(username)) {
+        this.#log.warn(`聊天对象不匹配: 期望 ${username}`);
       }
 
       let msg;

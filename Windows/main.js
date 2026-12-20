@@ -1207,8 +1207,23 @@ ipcMain.handle('engine-command', async (_e, cmd, args, id) => {
   if (cmd === 'start') {
     if (taskSubmitting) return busyResult();
     taskSubmitting = true;
-    try { return await engineCommand(cmd, args, target); }
-    finally { taskSubmitting = false; }
+    try {
+      // 发送前把尚未同步进引擎的配置补推一次（补加好友等场景：保存时的实时
+      // setConfig 可能因引擎忙/页面跳转/未就绪而静默失败，导致引擎还拿着旧名单，
+      // 「立即发送」直接走「全部已发送」分支——用户补加的人永远发不出去）
+      const pendingKey = accountKey('pendingConfig', target);
+      const pending = secureStore.get(pendingKey, null);
+      if (pending) {
+        const synced = (await engineCommand('setConfig', pending, target)) === true;
+        if (synced && secureStore.get(pendingKey) === pending) secureStore.del(pendingKey);
+        sendToUI('log', {
+          level: synced ? 'INFO' : 'WARNING',
+          msg: synced ? '发送前已同步最新配置到引擎' : '发送前配置同步失败，引擎可能持有旧名单',
+          time: new Date().toLocaleTimeString('zh-CN', { hour12: false }),
+        }, target);
+      }
+      return await engineCommand(cmd, args, target);
+    } finally { taskSubmitting = false; }
   }
   return engineCommand(cmd, args, target);
 });

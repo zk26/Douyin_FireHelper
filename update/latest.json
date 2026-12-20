@@ -1,16 +1,16 @@
 {
-  "version": "5.4.14",
-  "changelog": "- **双端引擎脚本拆分**：桌面端（油猴 + Windows 端）与手机端（Android）从此是两份独立脚本，手机端的实验性改动不再影响桌面端——此前共用一份源，导致手机端修复牵连桌面端发送\n- **桌面端引擎回退到 v5.4.7 版本行为**：恢复 12-17 更新前确定可用的发送逻辑，解决「升级后卡在搜索/重试、无法正常发送」；「聊天对象校验」回到读不到标题即放行的宽松策略（5.4.8 修的「同一人连收多条」问题可能回归，待日志定位后单独修复）\n- **手机端搜索诊断增强**：回车后 2.5 秒无结果自动点击「搜索」提交按钮兜底；日志新增搜索框当前值采样（判断输入是否真的落框）与结果区候选类名，为下一轮精修收集证据",
+  "version": "5.4.15",
+  "changelog": "- **替换程序文件期间弹窗提醒**：应用退出到新版重启的空档里，屏幕中央显示置顶的「正在更新抖音续火助手，请稍候…」提示窗，用户不再以为程序崩了；替换完成/失败时自动关闭，另有 120 秒自动关闭兜底，任何一侧意外都不会让窗口常驻\n- 弹窗由替换脚本独立进程承载，失败路径（挪旧包失败、挪新包失败）同样会关闭，本机三阶段实测（可见性 / 异常关闭 / 定时兜底）全部通过",
   "userscript": {
     "meta": "https://gcore.jsdelivr.net/gh/zk26/Douyin_FireHelper@main/update/DouyinFireHelper.meta.js",
     "install": "https://gcore.jsdelivr.net/gh/zk26/Douyin_FireHelper@main/DouyinFireHelper.user.js"
   },
   "android": {
-    "url": "https://github.com/zk26/Douyin_FireHelper/releases/download/v5.4.14/DouyinFireHelper.apk",
+    "url": "https://github.com/zk26/Douyin_FireHelper/releases",
     "sha256": "5f5d4cbf69146adedb39b12a472d55f4d50f07e2ecb0931072f4fa0f9f31ae96"
   },
   "windows": {
-    "url": "https://github.com/zk26/Douyin_FireHelper/releases/download/v5.4.14/DouyinFireHelper.exe",
+    "url": "https://github.com/zk26/Douyin_FireHelper/releases",
     "sha256": "4770c57febf15ea46297c0c20babe915ba9c508221475ce8b990c2c3a7d29c01"
   }
 }

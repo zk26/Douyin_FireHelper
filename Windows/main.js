@@ -431,7 +431,7 @@ function createUIWindow() {
     height: 760,
     minWidth: 760,
     minHeight: 600,
-    title: '抖音续火助手 v5.4.14',
+    title: '抖音续火助手 v5.4.15',
     icon: APP_ICON || undefined,
     backgroundColor: nativeTheme.shouldUseDarkColors ? '#0d0d1a' : '#f5f6fa',
     autoHideMenuBar: true,
@@ -464,7 +464,7 @@ function createUIWindow() {
 
 function createTray() {
   tray = new Tray(TRAY_ICON);
-  tray.setToolTip('抖音续火助手 v5.4.14');
+  tray.setToolTip('抖音续火助手 v5.4.15');
   const menu = Menu.buildFromTemplate([
     { label: '打开主界面', click: () => { if (!uiWin || uiWin.isDestroyed()) createUIWindow(); else { uiWin.show(); uiWin.focus(); } } },
     { type: 'separator' },
@@ -776,6 +776,42 @@ async function downloadWithBestNode(url, tmpFile, sha256, onProgress) {
 const psStr = (s) => `'${String(s).replace(/'/g, "''")}'`;
 
 /**
+ * 生成替换期间的「正在更新」置顶提示弹窗脚本（独立 powershell 进程运行）。
+ * 应用退出到新版重启之间有一段无界面的空档，用户容易以为程序崩了；
+ * 弹窗由替换脚本在启动时拉起、替换结束（成功或失败）时关闭，
+ * 另有 120 秒自动关闭兜底，任何一侧意外都不会让窗口常驻。
+ * WinForms 全部先算进变量再赋值，规避 PS5.1 参数集解析坑。
+ */
+function buildPopupScript() {
+  return [
+    "Add-Type -AssemblyName System.Windows.Forms",
+    "Add-Type -AssemblyName System.Drawing",
+    "$f = New-Object System.Windows.Forms.Form",
+    "$f.Text = '正在更新'",
+    "$f.FormBorderStyle = [System.Windows.Forms.FormBorderStyle]::FixedDialog",
+    "$f.StartPosition = [System.Windows.Forms.FormStartPosition]::CenterScreen",
+    "$f.TopMost = $true",
+    "$f.ControlBox = $false",
+    "$f.MinimizeBox = $false",
+    "$f.MaximizeBox = $false",
+    "$f.Width = 380",
+    "$f.Height = 150",
+    "$lbl = New-Object System.Windows.Forms.Label",
+    "$lbl.Text = \"正在更新抖音续火助手，请稍候…`n正在替换文件，不要着急，马上就好\"",
+    "$lbl.ForeColor = [System.Drawing.Color]::FromArgb(60, 60, 60)",
+    "$lbl.Dock = [System.Windows.Forms.DockStyle]::Fill",
+    "$lbl.TextAlign = [System.Drawing.ContentAlignment]::MiddleCenter",
+    "$lbl.Font = New-Object System.Drawing.Font('Microsoft YaHei UI', 10.5)",
+    "$f.Controls.Add($lbl)",
+    "$t = New-Object System.Windows.Forms.Timer",
+    "$t.Interval = 120000",
+    "$t.Add_Tick({ $f.Close() })",
+    "$t.Start()",
+    "[System.Windows.Forms.Application]::Run($f)",
+  ].join('\n');
+}
+
+/**
  * 生成「等进程退出 → 换新 exe →（按需）建桌面快捷方式 → 重启」的独立 PowerShell 脚本。
  * 用 -EncodedCommand（UTF-16LE base64）执行，避免中文路径的批处理编码问题。
  * 替换用 Move-Item 两步走（旧 exe 先挪成 .old 备份、新 exe 挪进来）。
@@ -788,10 +824,16 @@ const psStr = (s) => `'${String(s).replace(/'/g, "''")}'`;
  */
 function buildSwapScript(exePath, tmpFile, shortcutPath) {
   const logPath = path.join(app.getPath('temp'), 'DouyinFireHelper-swap.log');
+  const popupB64 = Buffer.from(buildPopupScript(), 'utf16le').toString('base64');
   const lines = [
     "$ErrorActionPreference = 'Stop'",
     `function Log($m) { try { Add-Content -LiteralPath ${psStr(logPath)} -Value ('[' + (Get-Date -Format 'HH:mm:ss') + '] ' + $m) } catch {} }`,
     'Log "start"',
+    // 「正在更新」弹窗：应用退出到新版重启的空档里给用户明确反馈（120 秒自动关闭兜底）
+    `$popupB64 = '${popupB64}'`,
+    "function ClosePopup { if ($popup) { try { Stop-Process -Id $popup.Id -Force -ErrorAction SilentlyContinue } catch {} } }",
+    "$pargs = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-EncodedCommand', $popupB64)",
+    'try { $popup = Start-Process powershell.exe -ArgumentList $pargs -PassThru } catch { $popup = $null; Log "popup failed" }',
     `try { Wait-Process -Id ${process.pid} -Timeout 120 -ErrorAction SilentlyContinue } catch {}`,
     `$exe = ${psStr(exePath)}`,
     `$new = ${psStr(tmpFile)}`,
@@ -806,14 +848,14 @@ function buildSwapScript(exePath, tmpFile, shortcutPath) {
     '    Start-Sleep -Milliseconds 500',
     '  }',
     '}',
-    'if (-not $renamed) { Log "move-old failed"; exit 1 }',
+    'if (-not $renamed) { Log "move-old failed"; ClosePopup; exit 1 }',
     // 2. 新 exe 挪进来（重试）；失败则回滚旧 exe
     '$moved = $false',
     'for ($i = 0; $i -lt 60 -and -not $moved; $i++) {',
     '  try { Move-Item -LiteralPath $new -Destination $exe -Force; $moved = $true }',
     '  catch { Start-Sleep -Milliseconds 500 }',
     '}',
-    'if (-not $moved) { Log "move-new failed, rollback"; try { Move-Item -LiteralPath $old -Destination $exe -Force } catch {}; exit 1 }',
+    'if (-not $moved) { Log "move-new failed, rollback"; try { Move-Item -LiteralPath $old -Destination $exe -Force } catch {}; ClosePopup; exit 1 }',
     'Log "swapped"',
     // 3. 替换成功才删除旧备份
     'try { Remove-Item -LiteralPath $old -Force -ErrorAction SilentlyContinue } catch {}',
@@ -832,6 +874,7 @@ function buildSwapScript(exePath, tmpFile, shortcutPath) {
     // PS5.1 下 Start-Process 的参数值不能内联括号表达式（参数集解析失败），必须先算进变量；
     // 路径拆分用已算好的 $workdir（Split-Path -LiteralPath 在本机 PS5.1 参数集解析失败，禁用）
     'try { Start-Process -FilePath $exe -WorkingDirectory $workdir; Log "relaunched" } catch { Log ("relaunch failed: " + $_.Exception.Message) }',
+    'ClosePopup',
     'Log "done"',
   );
   return lines.join('\n');

@@ -42,3 +42,4 @@ Android/local.properties
 *.md
 !README.md
 !AI_CONTEXT.md
+.kotlin/

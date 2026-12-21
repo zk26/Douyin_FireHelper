@@ -6,11 +6,13 @@
     "install": "https://gcore.jsdelivr.net/gh/zk26/Douyin_FireHelper@main/DouyinFireHelper.user.js"
   },
   "android": {
-    "url": "https://github.com/zk26/Douyin_FireHelper/releases/download/v5.4.15/DouyinFireHelper.apk",
+    "version": "5.4.16",
+    "url": "https://github.com/zk26/Douyin_FireHelper/releases",
     "sha256": "2b78ece24818a75eeb7bd18e5d46254ff7cd47ffba4cca4b6b3e92ab4e4e9087"
   },
   "windows": {
-    "url": "https://github.com/zk26/Douyin_FireHelper/releases/download/v5.4.15/DouyinFireHelper.exe",
+    "version": "5.4.15",
+    "url": "https://github.com/zk26/Douyin_FireHelper/releases",
     "sha256": "93891d7836c937a99ee6abc3b534bda244718d2eb54bf86642824ce9f8b39787"
   }
 }

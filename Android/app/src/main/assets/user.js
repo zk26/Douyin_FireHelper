@@ -286,9 +286,11 @@
       await Utils.sleep(50);
 
       // 逐行逐字符输入（和 V1 一致）
+      // 注意：必须按码点迭代（[...line]），不能用 lines[li][ci]——那是 UTF-16 编码单元，
+      // emoji（🔥 等）是双编码单元，按位取会把代理对拆成两半，消息直接被打碎错位
       const lines = msg.split('\n');
       for (let li = 0; li < lines.length; li++) {
-        for (let ci = 0; ci < lines[li].length; ci++) {
+        for (const ch of [...lines[li]]) {
           if (document.activeElement !== editor) {
             editor.focus();
             const sel = window.getSelection(); const range = document.createRange();
@@ -296,15 +298,15 @@
             sel.removeAllRanges(); sel.addRange(range);
           }
           let ok = false;
-          try { ok = document.execCommand('insertText', false, lines[li][ci]); } catch (_) {}
+          try { ok = document.execCommand('insertText', false, ch); } catch (_) {}
           if (!ok) {
             const sel = window.getSelection();
             let range = sel.rangeCount > 0 && editor.contains(sel.anchorNode)
               ? sel.getRangeAt(0) : (() => { const r = document.createRange(); r.selectNodeContents(editor); r.collapse(false); sel.removeAllRanges(); sel.addRange(r); return r; })();
-            const tn = document.createTextNode(lines[li][ci]);
+            const tn = document.createTextNode(ch);
             range.insertNode(tn); range.setStartAfter(tn); range.setEndAfter(tn);
             sel.removeAllRanges(); sel.addRange(range);
-            editor.dispatchEvent(new InputEvent('input', { bubbles: true, cancelable: true, data: lines[li][ci], inputType: 'insertText', isComposing: false }));
+            editor.dispatchEvent(new InputEvent('input', { bubbles: true, cancelable: true, data: ch, inputType: 'insertText', isComposing: false }));
           }
           await Utils.sleep(30 + Math.random() * 50);
         }
@@ -511,7 +513,14 @@
     }
 
     /** P1: 规范化字符串 — 去空格、去@、转小写 */
-    #norm(s) { return (s || '').replace(/[\s@\-_]/g, '').toLowerCase(); }
+    /** 归一化：先剥离组合变音符/零宽字符/变体选择符（特殊符号昵称必备），
+     *  再去空白与常见分隔符，最后转小写 */
+    #norm(s) {
+      return (s || '')
+        .replace(/[\u0300-\u036F\u1AB0-\u1AFF\u1DC0-\u1DFF\uFE00-\uFE0F\u200B-\u200F\u2060-\u2064\uFEFF]/g, '')
+        .replace(/[\s@\-_]/g, '')
+        .toLowerCase();
+    }
 
     /** 多策略定位可见搜索框，避免误选隐藏输入框 */
     async #findSearchInput() {
@@ -628,9 +637,16 @@
         return t === norm || t.includes(norm) || norm.includes(t);
       };
 
+      // 行高护栏：真实结果行高 ≤200px；超过就是列表容器（点中心会落到别人的行上，
+      // 这是「期望 A 实际 B」反复出现的主要根源）
+      const rowSizeOk = row => {
+        const h = row.getBoundingClientRect().height;
+        return h > 0 && h <= 200;
+      };
+
       // 优先精确搜索结果类名
       for (const row of this.#dom.$$('[class*="SearchPanelitem"], [class*="search-result"], [class*="SearchResult"]')) {
-        if (!isUsableRow(row) || !matched(row)) continue;
+        if (!isUsableRow(row) || !matched(row) || !rowSizeOk(row)) continue;
         const btn = this.#findButtonInResult(row);
         if (btn) return row;
       }
@@ -648,10 +664,10 @@
         if (!isUsableRow(row)) continue;
         let cur = row;
         for (let i = 0; i < 6 && cur && cur !== document.body; i++) {
-          if (this.#findButtonInResult(cur)) { row = cur; break; }
+          if (this.#findButtonInResult(cur)) { if (rowSizeOk(cur)) row = cur; break; }
           cur = cur.parentElement;
         }
-        if (!isUsableRow(row)) continue;
+        if (!isUsableRow(row) || !rowSizeOk(row)) continue;
         const a = row.closest('a[href]');
         if (a && !/^(https?:|javascript:|#)/i.test(a.getAttribute('href') || '')) continue;
         const hasChatBtn = !!this.#findButtonInResult(row);
@@ -801,7 +817,11 @@
       const nameEl = this.#dom.$('.RightPanelHeadertitleContainer [class*="title"]') ||
                       this.#dom.$('[class*="chat-title"]');
       if (!nameEl) return 'unknown';
-      const norm = s => (s || '').replace(/[\s@\-_…⋯]/g, '').toLowerCase();
+      // 与搜索侧 #norm 同规则：剥离组合变音符/零宽字符后比较，特殊符号昵称才对得上
+      const norm = s => (s || '')
+        .replace(/[\u0300-\u036F\u1AB0-\u1AFF\u1DC0-\u1DFF\uFE00-\uFE0F\u200B-\u200F\u2060-\u2064\uFEFF]/g, '')
+        .replace(/[\s@\-_…⋯]/g, '')
+        .toLowerCase();
       const chatName = norm(nameEl.textContent);
       const target = norm(username);
       if (chatName === target) return 'match';
@@ -910,12 +930,20 @@
       const inputOk = await this.#dom.inputMsg(editor, cleanMsg);
       if (!inputOk) { await Utils.sleep(500); const retry = await this.#dom.inputMsg(editor, cleanMsg); if (!retry) return { ok: false, error: '输入失败' }; }
 
-      // P2: 验证输入是否真正写入
-      await Utils.sleep(100);
-      const written = editor.innerText?.trim() || '';
-      if (!written) {
-        this.#log.warn('输入验证：编辑器仍为空，再次尝试');
+      // P0: 输入内容校验——编辑器里的字与期望逐字比对（忽略空白），
+      // 不符就重输一次，仍不符直接取消发送，绝不把乱码发出去
+      const flat = s => String(s || '').replace(/[\s\u200b\u00a0\uFEFF]/g, '');
+      const expect = flat(cleanMsg);
+      await Utils.sleep(150);
+      if (flat(editor.innerText) !== expect) {
+        this.#log.warn(`输入校验不符（期望 ${expect.length} 字，编辑器 ${flat(editor.innerText).length} 字），清空重输`);
         await this.#dom.inputMsg(editor, cleanMsg);
+        await Utils.sleep(150);
+        if (flat(editor.innerText) !== expect) {
+          this.#log.error('输入校验仍不符，取消发送（避免发出错乱内容）');
+          try { this.#dom.inputMsg(editor, ''); } catch (_) {}
+          return { ok: false, error: '输入内容校验失败' };
+        }
       }
 
       await Utils.sleep(200);
@@ -2112,10 +2140,13 @@
       try {
         const r = await C.raceLatest({ feeds: C.FEEDS, request: gmRequest, timeoutMs: C.TIMEOUT_MS, floor: local });
         if (r && r.ok) {
-          sv(KEY_CACHE, { at: r.at, v: r.latest.version, source: r.source });
+          // 分端版本：优先读清单里的 android.version（三端版本号可独立演进），缺失时回落顶层 version
+          const remote = (r.latest.android && typeof r.latest.android.version === 'string' && r.latest.android.version)
+            || r.latest.version;
+          sv(KEY_CACHE, { at: r.at, v: remote, source: r.source });
           return {
-            ok: true, local, remote: r.latest.version, latest: r.latest,
-            source: r.source, isNewer: C.isNewer(r.latest.version, local), cached: false
+            ok: true, local, remote, latest: r.latest,
+            source: r.source, isNewer: C.isNewer(remote, local), cached: false
           };
         }
         const cached = gv(KEY_CACHE, null);

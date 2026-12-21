@@ -79,6 +79,18 @@ function readVersion() {
   return raw;
 }
 
+/** 手机端独立版本号：根目录 ANDROID_VERSION 文件，缺省回落 VERSION（三端可独立发版） */
+function readAndroidVersion(desktopVersion) {
+  const file = path.join(ROOT, 'ANDROID_VERSION');
+  const raw = fs.existsSync(file) ? fs.readFileSync(file, 'utf8').trim() : '';
+  if (!raw) return desktopVersion;
+  if (!/^\d+\.\d+\.\d+$/.test(raw)) {
+    console.error(`[FAIL] ANDROID_VERSION 不是合法的 三段式 SemVer: "${raw}"`);
+    process.exit(1);
+  }
+  return raw;
+}
+
 /** versionCode 规则：major*10000 + minor*100 + patch */
 function toVersionCode(v) {
   const [a, b, c] = v.split('.').map(Number);
@@ -177,16 +189,19 @@ function injectGmShim(version) {
   changed.push('core/gm-shim.js');
 }
 
-function androidAssetSources() {
+function androidAssetSources(androidVersion, desktopVersion) {
+  // 手机端 assets 的 gm-shim 副本必须带手机端自己的版本号（localVersion 读取它做更新比较）
+  const shim = fs.readFileSync(P.gmShim, 'utf8')
+    .replace(new RegExp(`SCRIPT_VERSION = '${(desktopVersion || '').replace(/\./g, '\\.')}'`), `SCRIPT_VERSION = '${androidVersion}'`);
   return {
-    'gm-shim.js': fs.readFileSync(P.gmShim, 'utf8'),
+    'gm-shim.js': shim,
     'hookup.js': fs.readFileSync(P.hookup, 'utf8'),
   };
 }
 
-function syncAndroidAssets() {
+function syncAndroidAssets(androidVersion, desktopVersion) {
   if (!fs.existsSync(P.androidAssets)) return;
-  for (const [name, content] of Object.entries(androidAssetSources())) {
+  for (const [name, content] of Object.entries(androidAssetSources(androidVersion, desktopVersion))) {
     const file = path.join(P.androidAssets, name);
     const current = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : null;
     if (current === content) continue;
@@ -244,7 +259,7 @@ function releaseDownloadUrl(version, name) {
   return `https://github.com/${GITHUB.owner}/${GITHUB.repo}/releases/download/v${version}/${encodeURIComponent(name)}`;
 }
 
-function writeLatest(version) {
+function writeLatest(version, androidVersion) {
   // 保留已经算好的 sha256（发版时由发布脚本填入，重跑构建不会清空）
   let prev = null;
   try { prev = fs.existsSync(P.latest) ? JSON.parse(fs.readFileSync(P.latest, 'utf8')) : null; } catch (_) { prev = null; }
@@ -254,18 +269,19 @@ function writeLatest(version) {
   const apk = RELEASE_URLS ? androidArtifact() : null;
   if (RELEASE_URLS && !apk) errors.push('Android release APK 未构建，无法生成直链与 sha256');
   const payload = {
+    // 顶层 version = 桌面端/js 端版本；手机端以 android.version 为准
     version,
-    changelog: changelogFor(version) || `v${version}`,
+    changelog: changelogFor(androidVersion) || changelogFor(version) || `v${androidVersion}`,
     userscript: {
       meta: cdnRaw(META_PATH),
       install: cdnRaw(USERJS_PUBLIC_PATH),
     },
     android: apk
-      ? { url: releaseDownloadUrl(version, androidReleaseAssetName()), sha256: sha256Of(apk.file) }
-      : { url: githubReleasePage(), sha256: keepHash('android') },
+      ? { version: androidVersion, url: releaseDownloadUrl(androidVersion, androidReleaseAssetName()), sha256: sha256Of(apk.file) }
+      : { version: androidVersion, url: githubReleasePage(), sha256: keepHash('android') },
     windows: artifact
-      ? { url: releaseDownloadUrl(version, releaseAssetName()), sha256: sha256Of(artifact.file) }
-      : { url: githubReleasePage(), sha256: keepHash('windows') },
+      ? { version, url: releaseDownloadUrl(version, releaseAssetName()), sha256: sha256Of(artifact.file) }
+      : { version, url: githubReleasePage(), sha256: keepHash('windows') },
   };
   const text = JSON.stringify(payload, null, 2) + '\n';
   const exists = fs.existsSync(P.latest);
@@ -329,7 +345,7 @@ function injectWindows(version) {
 // ------------------------------------------------------------
 // 9. 一致性校验（无论是否 --check 都跑）
 // ------------------------------------------------------------
-function verify(version) {
+function verify(version, androidVersion) {
   const userjs = fs.readFileSync(P.userjs, 'utf8');
   const meta = fs.readFileSync(P.meta, 'utf8');
   const latest = JSON.parse(fs.readFileSync(P.latest, 'utf8'));
@@ -341,6 +357,9 @@ function verify(version) {
   if (vUserjs !== version) errors.push(`user.js @version=${vUserjs} ≠ VERSION=${version}`);
   if (vMeta !== version) errors.push(`meta.js @version=${vMeta} ≠ VERSION=${version}`);
   if (latest.version !== version) errors.push(`latest.json version=${latest.version} ≠ VERSION=${version}`);
+  if (!latest.android || latest.android.version !== androidVersion) {
+    errors.push(`latest.json android.version=${latest.android && latest.android.version} ≠ ANDROID_VERSION=${androidVersion}`);
+  }
   const winUrl = latest.windows && latest.windows.url;
   if (typeof winUrl === 'string' && winUrl.includes('/releases/download/') && !/^[0-9a-f]{64}$/.test(latest.windows.sha256 || '')) {
     errors.push('latest.json windows 直链缺少合法 sha256');
@@ -361,7 +380,7 @@ function verify(version) {
   }
 
   if (fs.existsSync(P.androidAssets)) {
-    for (const [name, content] of Object.entries(androidAssetSources())) {
+    for (const [name, content] of Object.entries(androidAssetSources(androidVersion, version))) {
       const file = path.join(P.androidAssets, name);
       if (!fs.existsSync(file)) { errors.push(`Android assets 缺少 ${name}`); continue; }
       if (fs.readFileSync(file, 'utf8') !== content) errors.push(`Android assets/${name} 与源不一致`);
@@ -377,8 +396,8 @@ function verify(version) {
     const g = fs.readFileSync(P.gradle, 'utf8');
     const vn = /versionName\s*=\s*"([^"]*)"/.exec(g)?.[1];
     const vc = Number(/versionCode\s*=\s*(\d+)/.exec(g)?.[1]);
-    if (vn !== version) errors.push(`Android versionName=${vn} ≠ VERSION=${version}`);
-    if (vc !== toVersionCode(version)) errors.push(`Android versionCode=${vc} ≠ ${toVersionCode(version)}`);
+    if (vn !== androidVersion) errors.push(`Android versionName=${vn} ≠ ANDROID_VERSION=${androidVersion}`);
+    if (vc !== toVersionCode(androidVersion)) errors.push(`Android versionCode=${vc} ≠ ${toVersionCode(androidVersion)}`);
   }
   if (fs.existsSync(P.pkg)) {
     const pj = JSON.parse(fs.readFileSync(P.pkg, 'utf8'));
@@ -397,15 +416,16 @@ function verify(version) {
 // main
 // ------------------------------------------------------------
 const version = readVersion();
+const androidVersion = readAndroidVersion(version);
 const userjsSrc = injectUserjs(version);
 writePublicUserjs(userjsSrc);
 writeMeta(userjsSrc);
 injectGmShim(version);
-syncAndroidAssets();
-const latest = writeLatest(version);
-injectAndroid(version);
+syncAndroidAssets(androidVersion, version);
+const latest = writeLatest(version, androidVersion);
+injectAndroid(androidVersion);
 injectWindows(version);
-verify(version);
+verify(version, androidVersion);
 
 if (errors.length) {
   console.error('=== build-version 失败 ===');
@@ -416,7 +436,8 @@ if (errors.length) {
 const tag = CHECK_ONLY ? 'check' : 'build';
 console.log(`=== build-version (${tag}) OK ===`);
 console.log(`  VERSION       ${version}`);
-console.log(`  versionCode   ${toVersionCode(version)}`);
+console.log(`  ANDROID       ${androidVersion}`);
+console.log(`  versionCode   ${toVersionCode(androidVersion)}`);
 console.log(`  仓库          ${GITHUB.owner}/${GITHUB.repo}@${GITHUB.branch}`);
 console.log(`  产物          ${LATEST_PATH}, ${META_PATH}, ${USERJS_PUBLIC_PATH}`);
 console.log(`  changelog     ${latest.changelog.split('\n').length} 条`);

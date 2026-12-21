@@ -182,7 +182,13 @@ check(6, 'latest.json 字段集合与冻结 schema 完全一致', () => {
   if (keys !== want) throw new Error(`顶层 key: ${keys}`);
   for (const k of ['android', 'windows']) {
     const set = Object.keys(latest[k]).sort().join(',');
-    if (set !== 'sha256,url') throw new Error(`${k} key: ${set}`);
+    // version 为分端版本号（三端可独立演进），可选
+    if (set !== 'sha256,url' && set !== 'sha256,url,version') throw new Error(`${k} key: ${set}`);
+  }
+  // 分端版本合法性：存在时必须是合法三段式 SemVer
+  for (const k of ['android', 'windows']) {
+    const v = latest[k].version;
+    if (v !== undefined && !/^\d+\.\d+\.\d+$/.test(String(v))) throw new Error(`${k}.version 非法: ${v}`);
   }
   const us = Object.keys(latest.userscript).sort().join(',');
   if (us !== 'install,meta') throw new Error(`userscript key: ${us}`);
@@ -344,8 +350,14 @@ check(14, 'Android assets 与 core 源一致（user.js 已拆分为手机端独�
     throw new Error(`core/gm-shim.js 版本号 ≠ VERSION=${VERSION}`);
   }
   if (!fs.existsSync(assetsDir)) return 'gm-shim 版本已注入（无 Android assets 目录）';
+  // 手机端 assets 的 gm-shim 副本带手机端独立版本号（ANDROID_VERSION），比较前做同规则变换
+  const ANDROID_VERSION = (fs.existsSync(path.join(ROOT, 'ANDROID_VERSION'))
+    ? read(path.join(ROOT, 'ANDROID_VERSION')).trim() : '') || VERSION;
+  const shimForAndroid = shim.replace(
+    new RegExp(`SCRIPT_VERSION = '${VERSION.replace(/\./g, '\\.')}'`),
+    `SCRIPT_VERSION = '${ANDROID_VERSION.replace(/\./g, '\\.')}'`);
   const expect = {
-    'gm-shim.js': shim,
+    'gm-shim.js': shimForAndroid,
     'hookup.js': read(path.join(ROOT, 'core', 'hookup.js')),
   };
   const bad = [];

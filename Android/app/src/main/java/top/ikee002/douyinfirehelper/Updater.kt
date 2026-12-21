@@ -306,7 +306,10 @@ object Updater {
     }
 
     private fun parseRelease(source: String, json: JSONObject): Release? {
-        val version = json.optString("version", "").trim()
+        // 分端版本：优先读 android.version（三端版本号可独立演进），缺失时回落顶层 version
+        val version = json.optJSONObject("android")?.optString("version", "")?.trim()
+            ?.takeIf { it.isNotEmpty() && Regex("^\\d+\\.\\d+\\.\\d+$").matches(it) }
+            ?: json.optString("version", "").trim()
         if (!Regex("^\\d+\\.\\d+\\.\\d+$").matches(version)) return null
         val android = json.optJSONObject("android") ?: return null
         val url = android.optString("url", "").trim()

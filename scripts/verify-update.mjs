@@ -355,7 +355,7 @@ check(14, 'Android assets 与 core 源一致（user.js 已拆分为手机端独�
     ? read(path.join(ROOT, 'ANDROID_VERSION')).trim() : '') || VERSION;
   const shimForAndroid = shim.replace(
     new RegExp(`SCRIPT_VERSION = '${VERSION.replace(/\./g, '\\.')}'`),
-    `SCRIPT_VERSION = '${ANDROID_VERSION.replace(/\./g, '\\.')}'`);
+    `SCRIPT_VERSION = '${ANDROID_VERSION}'`);
   const expect = {
     'gm-shim.js': shimForAndroid,
     'hookup.js': read(path.join(ROOT, 'core', 'hookup.js')),

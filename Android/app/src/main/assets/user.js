@@ -260,19 +260,22 @@
     }
 
     /**
-     * 编辑器是否为空（处理 <br>、<div><br></div>、&nbsp;、零宽字符等伪空形态）
+     * 编辑器是否为空（处理 <br>、<span data-empty="true">、&nbsp;、零宽字符等伪空形态）。
+     * 注意 Slate 清空后的空态是带属性的标签，必须按「剥离所有标签后无可见字符」判断，
+     * 不能只匹配无属性标签——误判会导致走破坏性兜底（innerHTML=''）打坏 Slate。
      */
     editorEmpty(editor) {
       const text = (editor.innerText || '').replace(/[\n\r\u200b-\u200f\u00a0\uFEFF]/g, '').trim();
       if (text.length > 0) return false;
-      const html = (editor.innerHTML || '').replace(/<br\s*\/?>/gi, '').replace(/<\/?(div|p|span)>/gi, '').replace(/&nbsp;/gi, '').replace(/[\s\u200b-\u200f\u00a0\uFEFF]/g, '').trim();
+      const html = (editor.innerHTML || '').replace(/<[^>]*>/g, '').replace(/&nbsp;/gi, '').replace(/[\s\u200b-\u200f\u00a0\uFEFF]/g, '').trim();
       return html.length === 0;
     }
 
     /**
      * P0: 彻底清空编辑器再返回——Slate 受控编辑器下 selectAll 常只选中部分内容，
-     * 直接重输会把新内容和残留拼在一起（实测 17 字消息变 35 字）。三段兜底：
-     * 全选删除 → 键盘级逐段向后删除 → 清 DOM 触发 input，每段都验证确实空了。
+     * 直接重输会把新内容和残留拼在一起（实测 17 字消息变 35 字）。逐级兜底：
+     * 全选删除 → Selection API 全选删除 → 键盘级向后删除 → 清 DOM（最后手段，
+     * 会打坏 Slate 内部状态，走到这步即使「清空成功」探针也大概率失败，宁可如实报错）。
      */
     async clearEditor(editor) {
       editor.focus(); this.click(editor); await Utils.sleep(60);
@@ -280,15 +283,25 @@
       try { ok = document.execCommand('selectAll') && document.execCommand('delete'); } catch (_) {}
       await Utils.sleep(80);
       if (!this.editorEmpty(editor)) {
-        // 兜底 1：键盘级向后删除（编辑器最认这种输入路径）
-        for (let i = 0; i < 200 && !this.editorEmpty(editor); i++) {
+        // 兜底 1：Selection API 全选编辑器内容后删除
+        try {
+          const sel = window.getSelection(); const range = document.createRange();
+          range.selectNodeContents(editor);
+          sel.removeAllRanges(); sel.addRange(range);
+          document.execCommand('delete');
+        } catch (_) {}
+        await Utils.sleep(80);
+      }
+      if (!this.editorEmpty(editor)) {
+        // 兜底 2：键盘级向后删除（编辑器最认这种输入路径）
+        for (let i = 0; i < 60 && !this.editorEmpty(editor); i++) {
           try { document.execCommand('deleteContentBackward'); } catch (_) { break; }
           if (i % 20 === 19) await Utils.sleep(10);
         }
         await Utils.sleep(60);
       }
       if (!this.editorEmpty(editor)) {
-        // 兜底 2：直接清 DOM 并触发 input，逼受控编辑器重置
+        // 兜底 3（最后手段）：直接清 DOM 并触发 input，会打坏 Slate 内部状态
         try {
           editor.innerHTML = '';
           editor.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'deleteContentBackward', isComposing: false }));
@@ -307,19 +320,32 @@
      */
     async ensureTypable(editor) {
       for (let i = 0; i < 3; i++) {
-        let ok = false;
-        try { ok = document.execCommand('insertText', false, '·'); } catch (_) {}
-        await Utils.sleep(60);
-        if (ok && (editor.innerText || '').includes('·')) {
-          try { document.execCommand('deleteContentBackward'); } catch (_) {}
-          await Utils.sleep(60);
-          if (!(editor.innerText || '').includes('·')) return true;
-        }
-        // 探针没落进去：重新聚焦并把光标放进编辑器末尾
+        // 先把焦点和光标放进编辑器末尾，再试探
         editor.focus(); this.click(editor);
         const sel = window.getSelection(); const range = document.createRange();
         range.selectNodeContents(editor); range.collapse(false);
         sel.removeAllRanges(); sel.addRange(range);
+        await Utils.sleep(60);
+        let ok = false;
+        try { ok = document.execCommand('insertText', false, '·'); } catch (_) {}
+        await Utils.sleep(60);
+        if (ok && (editor.innerText || '').includes('·')) {
+          // 通道可用，把探针删掉再开打
+          for (let d = 0; d < 3 && (editor.innerText || '').includes('·'); d++) {
+            try { document.execCommand('deleteContentBackward'); } catch (_) {}
+            await Utils.sleep(50);
+          }
+          if (!(editor.innerText || '').includes('·')) return true;
+          // 探针删不掉：全选删掉重来
+          try {
+            const s2 = window.getSelection(); const r2 = document.createRange();
+            r2.selectNodeContents(editor);
+            s2.removeAllRanges(); s2.addRange(r2);
+            document.execCommand('delete');
+          } catch (_) {}
+          await Utils.sleep(60);
+          if (this.editorEmpty(editor)) return true;
+        }
         await Utils.sleep(80);
       }
       return false;
@@ -330,15 +356,22 @@
      *  - 先彻底清空编辑器并验证为空（没清干净绝不输入，避免残留拼接）
      *  - 探针验证 insertText 通道可用后再开打
      *  - message 为空时仅执行清空（校验失败取消发送时用）
+     *  - 失败时写明是清空阶段还是探针阶段，便于日志定位
      */
     async inputMsg(editor, message) {
       if (!editor) return false;
       // 彻底清除所有前导空白和换行
       const msg = message.replace(/^[\s\u3000\uFEFF\xA0\n\r]+/, '').replace(/[\s\u3000\uFEFF\xA0\n\r]+$/, '');
 
-      if (!await this.clearEditor(editor)) return false;
+      if (!await this.clearEditor(editor)) {
+        this.#log.warn(`编辑器清空失败（残留="${(editor.innerText || '').slice(0, 20)}"），本次不输入`);
+        return false;
+      }
       if (!msg) return true;
-      if (!await this.ensureTypable(editor)) return false;
+      if (!await this.ensureTypable(editor)) {
+        this.#log.warn('输入探针失败：insertText 通道不可用，本次不输入');
+        return false;
+      }
 
       // 逐行逐字符输入（和 V1 一致）
       // 注意：必须按码点迭代（[...line]），不能用 lines[li][ci]——那是 UTF-16 编码单元，

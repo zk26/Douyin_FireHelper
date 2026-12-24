@@ -312,51 +312,13 @@
     }
 
     /**
-     * P0: 输入探针——清空后先用一个哑字符验证 insertText 真的能落进编辑器。
-     * Slate 受控编辑器在程序化清空后内部选区可能失效：第一个字符走手动 DOM 兜底、
-     * 后续字符走回 insertText（Slate 内部光标还在开头），两种路径混用会把先插入的
-     * 内容甩到末尾（实测「续火！！…219」变成「火！！…219续」）。探针确保开打前
-     * insertText 通道是通的，失败就重新聚焦重试。
-     */
-    async ensureTypable(editor) {
-      for (let i = 0; i < 3; i++) {
-        // 先把焦点和光标放进编辑器末尾，再试探
-        editor.focus(); this.click(editor);
-        const sel = window.getSelection(); const range = document.createRange();
-        range.selectNodeContents(editor); range.collapse(false);
-        sel.removeAllRanges(); sel.addRange(range);
-        await Utils.sleep(60);
-        let ok = false;
-        try { ok = document.execCommand('insertText', false, '·'); } catch (_) {}
-        await Utils.sleep(60);
-        if (ok && (editor.innerText || '').includes('·')) {
-          // 通道可用，把探针删掉再开打
-          for (let d = 0; d < 3 && (editor.innerText || '').includes('·'); d++) {
-            try { document.execCommand('deleteContentBackward'); } catch (_) {}
-            await Utils.sleep(50);
-          }
-          if (!(editor.innerText || '').includes('·')) return true;
-          // 探针删不掉：全选删掉重来
-          try {
-            const s2 = window.getSelection(); const r2 = document.createRange();
-            r2.selectNodeContents(editor);
-            s2.removeAllRanges(); s2.addRange(r2);
-            document.execCommand('delete');
-          } catch (_) {}
-          await Utils.sleep(60);
-          if (this.editorEmpty(editor)) return true;
-        }
-        await Utils.sleep(80);
-      }
-      return false;
-    }
-
-    /**
-     * P0: 输入消息
+     * P0: 输入消息（整行原子插入）
      *  - 先彻底清空编辑器并验证为空（没清干净绝不输入，避免残留拼接）
-     *  - 探针验证 insertText 通道可用后再开打
+     *  - 每行用一次 insertText 原子写入 + 立即校验：Slate 走同一 beforeinput 在同一
+     *    光标位置写入整行，不存在逐字符时两套光标各走各的错位（实测「续火！！…」
+     *    被打成「火！！…续」、探针残留「·」都源于此）；失败退回整行单文本节点手动插入
+     *  - 任意一行不符：清空编辑器如实返回 false，绝不带着错乱内容往下走
      *  - message 为空时仅执行清空（校验失败取消发送时用）
-     *  - 失败时写明是清空阶段还是探针阶段，便于日志定位
      */
     async inputMsg(editor, message) {
       if (!editor) return false;
@@ -368,43 +330,44 @@
         return false;
       }
       if (!msg) return true;
-      if (!await this.ensureTypable(editor)) {
-        this.#log.warn('输入探针失败：insertText 通道不可用，本次不输入');
-        return false;
-      }
 
-      // 逐行逐字符输入（和 V1 一致）
-      // 注意：必须按码点迭代（[...line]），不能用 lines[li][ci]——那是 UTF-16 编码单元，
-      // emoji（🔥 等）是双编码单元，按位取会把代理对拆成两半，消息直接被打碎错位
+      const flat = s => String(s || '').replace(/[\s\u200b-\u200f\u00a0\uFEFF]/g, '');
       const lines = msg.split('\n');
-      // 一旦 insertText 失败过就整条消息保持手动 DOM 路径：insertText 与手动混用会把
-      // 已插入内容甩到末尾（Slate 内部选区失效时两套光标各走各的）
-      let manualMode = false;
+      let acc = '';
       for (let li = 0; li < lines.length; li++) {
-        for (const ch of [...lines[li]]) {
-          if (document.activeElement !== editor) {
-            editor.focus();
-            const sel = window.getSelection(); const range = document.createRange();
-            range.selectNodeContents(editor); range.collapse(false);
-            sel.removeAllRanges(); sel.addRange(range);
-          }
-          let ok = false;
-          if (!manualMode) {
-            try { ok = document.execCommand('insertText', false, ch); } catch (_) {}
-          }
-          if (!ok) {
-            manualMode = true;
-            const sel = window.getSelection();
-            let range = sel.rangeCount > 0 && editor.contains(sel.anchorNode)
-              ? sel.getRangeAt(0) : (() => { const r = document.createRange(); r.selectNodeContents(editor); r.collapse(false); sel.removeAllRanges(); sel.addRange(r); return r; })();
-            const tn = document.createTextNode(ch);
-            range.insertNode(tn); range.setStartAfter(tn); range.setEndAfter(tn);
-            sel.removeAllRanges(); sel.addRange(range);
-            editor.dispatchEvent(new InputEvent('input', { bubbles: true, cancelable: true, data: ch, inputType: 'insertText', isComposing: false }));
-          }
-          await Utils.sleep(30 + Math.random() * 50);
+        if (li > 0) { await Utils.sleep(30); this.shiftEnter(editor); await Utils.sleep(80); }
+        const line = lines[li];
+        if (!line) continue;
+        acc += flat(line);
+
+        if (document.activeElement !== editor) {
+          editor.focus();
+          const s0 = window.getSelection(); const r0 = document.createRange();
+          r0.selectNodeContents(editor); r0.collapse(false);
+          s0.removeAllRanges(); s0.addRange(r0);
         }
-        if (li < lines.length - 1) { await Utils.sleep(30); this.shiftEnter(editor); await Utils.sleep(50); }
+
+        // 整行一次 insertText（原子写入）
+        let ok = false;
+        try { ok = document.execCommand('insertText', false, line); } catch (_) {}
+        await Utils.sleep(120);
+        if (!ok || flat(editor.innerText) !== acc) {
+          // 兜底：整行作为单个文本节点在光标处手动插入（同样原子，不会逐字符错位）
+          const sel = window.getSelection();
+          let range = (sel.rangeCount > 0 && editor.contains(sel.anchorNode))
+            ? sel.getRangeAt(0)
+            : (() => { const r = document.createRange(); r.selectNodeContents(editor); r.collapse(false); sel.removeAllRanges(); sel.addRange(r); return r; })();
+          const tn = document.createTextNode(line);
+          range.insertNode(tn); range.setStartAfter(tn); range.setEndAfter(tn);
+          sel.removeAllRanges(); sel.addRange(range);
+          editor.dispatchEvent(new InputEvent('input', { bubbles: true, cancelable: true, data: line, inputType: 'insertText', isComposing: false }));
+          await Utils.sleep(120);
+        }
+        if (flat(editor.innerText) !== acc) {
+          this.#log.warn(`第 ${li + 1} 行写入不符（期望="${flat(line).slice(0, 20)}" 编辑器="${flat(editor.innerText).slice(0, 30)}"），清空重来`);
+          await this.clearEditor(editor);
+          return false;
+        }
       }
       editor.dispatchEvent(new Event('change', { bubbles: true }));
       return true;

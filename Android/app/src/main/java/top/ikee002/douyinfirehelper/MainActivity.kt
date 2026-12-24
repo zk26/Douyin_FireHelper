@@ -1124,15 +1124,19 @@ class MainActivity : AppCompatActivity() {
                 return@query
             }
             val avatars = obj.optJSONObject("avatars") ?: JSONObject()
-            val friends = ArrayList<FriendStore.Friend>(arr.length())
+            // 与已存好友合并（按名字去重，新扫描结果补充头像/火花），多次获取累积补全
+            val merged = LinkedHashMap<String, FriendStore.Friend>()
+            FriendStore.load(this).forEach { f -> merged[f.name] = f }
             for (i in 0 until arr.length()) {
                 val n = arr.optString(i, "").trim()
-                if (n.isNotEmpty() && friends.none { it.name == n }) {
-                    friends.add(FriendStore.Friend(n, avatars.optString(n, "")))
-                }
+                if (n.isEmpty()) continue
+                val av = avatars.optString(n, "")
+                val old = merged[n]
+                merged[n] = if (!av.isBlank() || old == null) FriendStore.Friend(n, av.ifBlank { old?.avatar ?: "" }) else old
             }
+            val friends = merged.values.toList()
             FriendStore.save(this, friends)
-            log("SUCCESS", "已获取 ${friends.size} 位好友，可在「目标好友」卡片勾选")
+            log("SUCCESS", "已获取 ${arr.length()} 位会话好友，累计 ${friends.size} 位，可在「目标好友」卡片勾选")
             runOnUiThread {
                 // 移除已不在列表中的旧选择，保持发送顺序与好友列表一致
                 val names = friends.map { it.name }.toSet()

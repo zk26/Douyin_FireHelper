@@ -467,15 +467,17 @@ class MainActivity : AppCompatActivity() {
             runOnUiThread {
                 if (isFinishing || isDestroyed) return@runOnUiThread
                 val latest = result.latest
+                // 每次检查前探测的代理状态写入运行日志，便于排查「为什么没弹更新」
+                result.proxyNote?.let { log("INFO", "更新源探测：$it") }
                 when {
                     // 自动检查失败保持静默，避免断网时每次启动都报错
                     latest == null -> Unit
                     result.newer -> {
-                        updateStatus.text = "发现新版本 v${latest.version}"
+                        updateStatus.text = withProxyNote("发现新版本 v${latest.version}", result.proxyNote)
                         // 同一版本当天点过「稍后」不再重复打扰，隔天或出新版本会重新提醒
                         if (!Updater.isDismissedToday(this, latest.version)) promptUpdate(latest)
                     }
-                    else -> updateStatus.text = "已是最新版本 v${versionName()}"
+                    else -> updateStatus.text = withProxyNote("已是最新版本 v${versionName()}", result.proxyNote)
                 }
             }
         }
@@ -491,20 +493,24 @@ class MainActivity : AppCompatActivity() {
                 when {
                     latest == null -> {
                         updateStatus.text = "检查更新失败 · 请检查网络"
-                        if (manual) toast(result.error ?: "检查更新失败")
+                        if (manual) toast(listOfNotNull(result.error, result.proxyNote).joinToString("；"))
                     }
                     result.newer -> {
-                        updateStatus.text = "发现新版本 v${latest.version}"
+                        updateStatus.text = withProxyNote("发现新版本 v${latest.version}", result.proxyNote)
                         promptUpdate(latest)
                     }
                     else -> {
-                        updateStatus.text = "已是最新版本 v${versionName()}"
+                        updateStatus.text = withProxyNote("已是最新版本 v${versionName()}", result.proxyNote)
                         if (manual) toast("已是最新版本")
                     }
                 }
             }
         }
     }
+
+    /** 状态行下方补一行代理探测结论，让「代理有没有问题」每次检查都可见 */
+    private fun withProxyNote(base: String, note: String?): CharSequence =
+        if (note == null) base else "$base\n$note"
 
     /** 版本对比文案：v本地 → v最新，箭头弱化、新版主色加粗 */
     private fun versionCompare(local: String, remote: String): CharSequence {

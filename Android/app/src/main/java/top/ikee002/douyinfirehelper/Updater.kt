@@ -9,6 +9,8 @@ import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
 import java.net.HttpURLConnection
+import java.net.InetSocketAddress
+import java.net.Proxy
 import java.net.URL
 import java.security.MessageDigest
 import java.text.SimpleDateFormat
@@ -28,15 +30,24 @@ import java.util.concurrent.TimeUnit
 object Updater {
 
     private const val TIMEOUT_MS = 2500
+    /** GitHub raw 需要过代理/跨境链路，超时放宽一档 */
+    private const val GH_TIMEOUT_MS = 4000
     private const val PREFS = "dfh_prefs"
     private const val KEY_DISMISSED = "update_dismissed"
 
-    /** 更新源，与 scripts/update-config.mjs 的 FEEDS 保持一致（Gitee 为国内保底源） */
+    private data class Feed(val name: String, val url: String, val timeoutMs: Int = TIMEOUT_MS)
+
+    /**
+     * 更新源：GitHub raw 为第一手源（有系统代理走代理，失败回落直连以兼容 VPN 模式），
+     * Gitee 为国内保底源。镜像列表与 scripts/update-config.mjs 的 FEEDS 保持一致，
+     * github 源为手机端独有（桌面端靠系统代理直连 GitHub）。
+     */
     private val FEEDS = listOf(
-        "gitee" to "https://gitee.com/ikee002/Douyin_FireHelper/raw/main/update/latest.json",
-        "jsdelivr-gcore" to "https://gcore.jsdelivr.net/gh/zk26/Douyin_FireHelper@main/update/latest.json",
-        "jsdelivr-testingcf" to "https://testingcf.jsdelivr.net/gh/zk26/Douyin_FireHelper@main/update/latest.json",
-        "jsdmirror" to "https://cdn.jsdmirror.com/gh/zk26/Douyin_FireHelper@main/update/latest.json"
+        Feed("github", "https://raw.githubusercontent.com/zk26/Douyin_FireHelper/main/update/latest.json", GH_TIMEOUT_MS),
+        Feed("gitee", "https://gitee.com/ikee002/Douyin_FireHelper/raw/main/update/latest.json"),
+        Feed("jsdelivr-gcore", "https://gcore.jsdelivr.net/gh/zk26/Douyin_FireHelper@main/update/latest.json"),
+        Feed("jsdelivr-testingcf", "https://testingcf.jsdelivr.net/gh/zk26/Douyin_FireHelper@main/update/latest.json"),
+        Feed("jsdmirror", "https://cdn.jsdmirror.com/gh/zk26/Douyin_FireHelper@main/update/latest.json")
     )
 
     data class Release(
@@ -50,7 +61,9 @@ object Updater {
     data class CheckResult(
         val newer: Boolean,
         val latest: Release?,
-        val error: String?
+        val error: String?,
+        /** 更新前的代理探测结论：有系统代理时汇报其可用性，否则汇报 GitHub 直连情况 */
+        val proxyNote: String?
     )
 
     // ---------------- 检查更新 ----------------
@@ -66,12 +79,26 @@ object Updater {
         val latch = CountDownLatch(FEEDS.size)
         val pool = Executors.newFixedThreadPool(FEEDS.size)
 
-        FEEDS.forEach { (name, url) ->
+        // 更新前先看代理：有系统代理就探测它能不能连通 GitHub，结果随检查一起汇报
+        val proxy = systemProxy()
+        val githubOk = java.util.concurrent.atomic.AtomicBoolean(false)
+
+        FEEDS.forEach { feed ->
             pool.execute {
                 try {
-                    val json = fetchJson(url)
+                    var json: JSONObject? = null
+                    if (feed.name == "github") {
+                        // 有代理走代理；代理失败再试直连（VPN 模式下无需显式代理）
+                        json = fetchJson(feed.url, feed.timeoutMs, proxy)
+                        if (json == null && proxy != null) {
+                            json = fetchJson(feed.url, feed.timeoutMs, null)
+                        }
+                        if (json != null) githubOk.set(true)
+                    } else {
+                        json = fetchJson(feed.url, feed.timeoutMs)
+                    }
                     if (json != null) {
-                        val rel = parseRelease(name, json)
+                        val rel = parseRelease(feed.name, json)
                         if (rel != null) synchronized(found) { found.add(rel) }
                     }
                 } catch (_: Throwable) {
@@ -82,7 +109,7 @@ object Updater {
             }
         }
         pool.shutdown()
-        latch.await(TIMEOUT_MS + 800L, TimeUnit.MILLISECONDS)
+        latch.await(GH_TIMEOUT_MS + 800L, TimeUnit.MILLISECONDS)
 
         val best = synchronized(found) {
             found.fold<Release, Release?>(null) { acc, cur ->
@@ -90,10 +117,20 @@ object Updater {
             }
         }
         val local = versionName(appCtx)
+        val proxyNote = when {
+            proxy == null && githubOk.get() -> "未配置代理，GitHub 源直连正常"
+            proxy == null -> "未配置代理，GitHub 源未连通（已用镜像源兜底）"
+            githubOk.get() -> "代理正常，GitHub 源连通"
+            else -> "代理不可用，GitHub 源未连通（已用镜像源兜底）"
+        }
         return CheckResult(
             newer = best != null && isNewer(best.version, local),
             latest = best,
-            error = if (best == null) "无法连接更新源，请检查网络" else null
+            error = if (best == null) {
+                if (proxy != null && !githubOk.get()) "无法连接更新源：代理不可用，请检查代理设置"
+                else "无法连接更新源，请检查网络"
+            } else null,
+            proxyNote = proxyNote
         )
     }
 
@@ -129,6 +166,7 @@ object Updater {
             dir.listFiles()?.forEach { it.delete() }
 
             val mirrors = buildMirrors(release.url)
+            val proxy = systemProxy()
             val won = java.util.concurrent.atomic.AtomicBoolean(false)
             val progressMap = java.util.concurrent.ConcurrentHashMap<Int, Int>()
             var winnerFile: File? = null
@@ -146,7 +184,9 @@ object Updater {
                 pool.execute {
                     val tmp = File(dir, "DouyinFireHelper.apk.route$index.tmp")
                     try {
-                        downloadToFile(url, tmp, won) { pct ->
+                        // 只有 GitHub 直链走系统代理，国内镜像保持直连
+                        val useProxy = if (url.startsWith("https://github.com/")) proxy else null
+                        downloadToFile(url, tmp, won, useProxy) { pct ->
                             progressMap[index] = pct
                             reportProgress()
                         }
@@ -224,9 +264,15 @@ object Updater {
         return digest.digest().joinToString("") { String.format("%02x", it) }
     }
 
-    /** 单线程下载；winnerFlag 变 true 时立即中止（别的线路先完成了） */
-    private fun downloadToFile(url: String, dest: File, winnerFlag: java.util.concurrent.atomic.AtomicBoolean, onProgress: (Int) -> Unit) {
-        val conn = URL(url).openConnection() as HttpURLConnection
+    /** 单线程下载；winnerFlag 变 true 时立即中止（别的线路先完成了）。有系统代理时 GitHub 直链走代理 */
+    private fun downloadToFile(
+        url: String,
+        dest: File,
+        winnerFlag: java.util.concurrent.atomic.AtomicBoolean,
+        proxy: Proxy?,
+        onProgress: (Int) -> Unit
+    ) {
+        val conn = (if (proxy != null) URL(url).openConnection(proxy) else URL(url).openConnection()) as HttpURLConnection
         try {
             conn.connectTimeout = 15000
             conn.readTimeout = 20000
@@ -291,10 +337,18 @@ object Updater {
     private fun prefs(ctx: Context) =
         ctx.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
-    private fun fetchJson(url: String): JSONObject? {
-        val conn = URL(url).openConnection() as HttpURLConnection
-        conn.connectTimeout = TIMEOUT_MS
-        conn.readTimeout = TIMEOUT_MS
+    /** WiFi 手动代理等系统代理；VPN/透明代理无需配置，直连即生效，故读不到代理不代表 GitHub 不可用 */
+    private fun systemProxy(): Proxy? {
+        val host = System.getProperty("http.proxyHost")?.trim().orEmpty()
+        val port = System.getProperty("http.proxyPort")?.trim()?.toIntOrNull() ?: 0
+        if (host.isEmpty() || port <= 0) return null
+        return Proxy(Proxy.Type.HTTP, InetSocketAddress(host, port))
+    }
+
+    private fun fetchJson(url: String, timeoutMs: Int = TIMEOUT_MS, proxy: Proxy? = null): JSONObject? {
+        val conn = (if (proxy != null) URL(url).openConnection(proxy) else URL(url).openConnection()) as HttpURLConnection
+        conn.connectTimeout = timeoutMs
+        conn.readTimeout = timeoutMs
         conn.instanceFollowRedirects = true
         conn.setRequestProperty("Cache-Control", "no-cache")
         return try {

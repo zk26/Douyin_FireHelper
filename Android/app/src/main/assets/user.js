@@ -439,6 +439,13 @@
       return { ok: false, error: '未找到聊天按钮' };
     }
 
+    /** P0: 是否引擎自己的悬浮面板（#dfh-panel 与抖音页面同文档）——
+     *  面板日志文本包含用户名和「发消息」等字样，不排除会被搜索兜底当成结果行点击，
+     *  这是「聊天窗口未就绪，点了『12:26:04聊天窗口未就绪…』类名 dfh-log」的根源 */
+    #ownUi(el) {
+      try { return !!el.closest('#dfh-panel'); } catch (_) { return false; }
+    }
+
     async #doSearch(username, attempt) {
       this.#log.info(`搜索用户: ${username}`);
       try {
@@ -634,6 +641,7 @@
       const panel = document.querySelector('[class*="SearchPanel"], [class*="search-panel"]');
       const scope = panel || document;
       for (const btn of scope.querySelectorAll('button, [role="button"], [class*="btn"], [class*="Btn"]')) {
+        if (this.#ownUi(btn)) continue;
         if (btn.offsetParent === null) continue;
         const t = (btn.textContent || '').trim();
         if (t === '搜索' || t === '查找') return btn;
@@ -647,6 +655,7 @@
       const nodes = item.querySelectorAll('button, [role="button"], [class*="btn"], [class*="button"], [class*="chat"], span');
       for (const node of nodes) {
         const text = (node.textContent || '').trim();
+        if (this.#ownUi(node)) continue;
         if (node.offsetParent !== null && (text === '发消息' || text === '聊天' || text.includes('发消息'))) return node;
       }
       return null;
@@ -669,6 +678,7 @@
         for (const sel of sels) {
           for (const btn of this.#dom.$$(sel)) {
             if (btn.offsetParent === null) continue;
+            if (this.#ownUi(btn)) continue;
             const text = btn.textContent || '';
             const isChatSel = /chat/i.test(sel);
             if (isChatSel || text.includes('聊天') || text.includes('发消息')) return btn;
@@ -697,7 +707,7 @@
       };
 
       // 优先精确搜索结果类名：先找完全相等的行，再退回模糊包含（单字昵称防误配）
-      const primaryRows = this.#dom.$$('[class*="SearchPanelitem"], [class*="search-result"], [class*="SearchResult"]').filter(r => isUsableRow(r) && rowSizeOk(r));
+      const primaryRows = this.#dom.$$('[class*="SearchPanelitem"], [class*="search-result"], [class*="SearchResult"]').filter(r => isUsableRow(r) && rowSizeOk(r) && !this.#ownUi(r));
       for (const exactPass of [true, false]) {
         for (const row of primaryRows) {
           const t = this.#norm(row.textContent);
@@ -715,6 +725,7 @@
       let best = null, bestScore = Infinity;
       for (const el of scope.querySelectorAll('[class*="name"], [class*="title"], [class*="nickname"], span, p')) {
         if (!this.#isVisible(el)) continue;
+        if (this.#ownUi(el)) continue;
         if (el.closest('input, textarea, [contenteditable="true"]')) continue;
         // 无面板时的全文档兜底：排除右侧聊天窗口与消息区，聊天内容不是搜索结果
         if (!panel && el.closest('[class*="RightPanel"], [class*="right-panel"], [class*="message"], [class*="Message"], [class*="msg-item"], [class*="chat-message"]')) continue;

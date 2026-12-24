@@ -299,9 +299,36 @@
     }
 
     /**
+     * P0: 输入探针——清空后先用一个哑字符验证 insertText 真的能落进编辑器。
+     * Slate 受控编辑器在程序化清空后内部选区可能失效：第一个字符走手动 DOM 兜底、
+     * 后续字符走回 insertText（Slate 内部光标还在开头），两种路径混用会把先插入的
+     * 内容甩到末尾（实测「续火！！…219」变成「火！！…219续」）。探针确保开打前
+     * insertText 通道是通的，失败就重新聚焦重试。
+     */
+    async ensureTypable(editor) {
+      for (let i = 0; i < 3; i++) {
+        let ok = false;
+        try { ok = document.execCommand('insertText', false, '·'); } catch (_) {}
+        await Utils.sleep(60);
+        if (ok && (editor.innerText || '').includes('·')) {
+          try { document.execCommand('deleteContentBackward'); } catch (_) {}
+          await Utils.sleep(60);
+          if (!(editor.innerText || '').includes('·')) return true;
+        }
+        // 探针没落进去：重新聚焦并把光标放进编辑器末尾
+        editor.focus(); this.click(editor);
+        const sel = window.getSelection(); const range = document.createRange();
+        range.selectNodeContents(editor); range.collapse(false);
+        sel.removeAllRanges(); sel.addRange(range);
+        await Utils.sleep(80);
+      }
+      return false;
+    }
+
+    /**
      * P0: 输入消息
      *  - 先彻底清空编辑器并验证为空（没清干净绝不输入，避免残留拼接）
-     *  - 通过 insertText / Clipboard API 写入
+     *  - 探针验证 insertText 通道可用后再开打
      *  - message 为空时仅执行清空（校验失败取消发送时用）
      */
     async inputMsg(editor, message) {
@@ -311,11 +338,15 @@
 
       if (!await this.clearEditor(editor)) return false;
       if (!msg) return true;
+      if (!await this.ensureTypable(editor)) return false;
 
       // 逐行逐字符输入（和 V1 一致）
       // 注意：必须按码点迭代（[...line]），不能用 lines[li][ci]——那是 UTF-16 编码单元，
       // emoji（🔥 等）是双编码单元，按位取会把代理对拆成两半，消息直接被打碎错位
       const lines = msg.split('\n');
+      // 一旦 insertText 失败过就整条消息保持手动 DOM 路径：insertText 与手动混用会把
+      // 已插入内容甩到末尾（Slate 内部选区失效时两套光标各走各的）
+      let manualMode = false;
       for (let li = 0; li < lines.length; li++) {
         for (const ch of [...lines[li]]) {
           if (document.activeElement !== editor) {
@@ -325,8 +356,11 @@
             sel.removeAllRanges(); sel.addRange(range);
           }
           let ok = false;
-          try { ok = document.execCommand('insertText', false, ch); } catch (_) {}
+          if (!manualMode) {
+            try { ok = document.execCommand('insertText', false, ch); } catch (_) {}
+          }
           if (!ok) {
+            manualMode = true;
             const sel = window.getSelection();
             let range = sel.rangeCount > 0 && editor.contains(sel.anchorNode)
               ? sel.getRangeAt(0) : (() => { const r = document.createRange(); r.selectNodeContents(editor); r.collapse(false); sel.removeAllRanges(); sel.addRange(r); return r; })();

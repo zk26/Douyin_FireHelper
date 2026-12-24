@@ -116,6 +116,21 @@ class MainActivity : AppCompatActivity() {
     private val fluidInterpolator = PathInterpolator(0.2f, 0f, 0f, 1f)
     private val popInterpolator = OvershootInterpolator(1.8f)
 
+    // ---------------- 消息模板 ----------------
+    // 默认模板与引擎（user.js Config.MSG）保持一致；配置页留空即用默认，写了就按用户写的来
+    private val defaultMsgCustom = "续火！！续火！！     🔥火花已续 [天数] 天"
+    private val defaultMsgReignite = "续火！！！ 🔥火花已断     重燃中 [重燃进度]"
+    private val defaultMsgExpiring = "快点续火！！！ 火花还有 [剩余天数]消失了！"
+
+    /** 旧版本遗留的默认/残留模板：读取时迁移为空（空 = 使用当前默认模板），不再当作用户配置参与发送 */
+    private val legacyMsgDefaults = setOf(
+        "续火 | 火花已续 [天数] 天", "续火 | 重燃中 [重燃进度]", "续火 | 火花即将消失 [剩余天数]",
+        "续火！！续火！！🔥火花已续 [天数]", "续火！！续火！！🔥火花已续[天数]",
+        "续火！！续火！！ 🔥火花已续 [天数]", "续火！！！ 🔥火花已断 重燃中 [重燃进度]",
+        "快点续火！！！ 火花还有 [剩余天数]消失了！"
+    )
+    private var templatesPushed = false
+
     private data class LogLine(val level: String, val time: String, val msg: String)
 
     private val logLines = ArrayDeque<LogLine>()
@@ -992,6 +1007,7 @@ class MainActivity : AppCompatActivity() {
 
     /** 启动时把本地持久化的配置恢复到表单（目标好友 / 发送时间 / 三条模板） */
     private fun restoreLocalConfig() {
+        migrateLegacyTemplates()
         val targets = ConfigStore.getTargets(this)
         if (targets.isNotBlank() && usersInput.text.isBlank()) usersInput.setText(targets)
         val time = ConfigStore.getSendTime(this)
@@ -1030,6 +1046,35 @@ class MainActivity : AppCompatActivity() {
         if (cfg.length() > 0) Engine.command("setConfig", cfg.toString())
     }
 
+    /** 旧版默认模板残留在用户配置里会一直盖着新默认值，启动时迁移为空（空 = 用当前默认模板） */
+    private fun migrateLegacyTemplates() {
+        val c = ConfigStore.getMsgCustom(this).trim()
+        if (c.isNotBlank() && c in legacyMsgDefaults) ConfigStore.saveMsgCustom(this, "")
+        val r = ConfigStore.getMsgReignite(this).trim()
+        if (r.isNotBlank() && r in legacyMsgDefaults) ConfigStore.saveMsgReignite(this, "")
+        val e = ConfigStore.getMsgExpiring(this).trim()
+        if (e.isNotBlank() && e in legacyMsgDefaults) ConfigStore.saveMsgExpiring(this, "")
+    }
+
+    /**
+     * 引擎就绪即下发消息模板：配置页留空 = 当前版本默认模板（顺带覆盖引擎 WebView 里
+     * 旧版本残留的 localStorage 默认值），用户写了 = 按用户写的来。每次页面重载都发，幂等。
+     */
+    private fun pushMsgTemplatesToEngine() {
+        val custom = ConfigStore.getMsgCustom(this).trim()
+        val reignite = ConfigStore.getMsgReignite(this).trim()
+        val expiring = ConfigStore.getMsgExpiring(this).trim()
+        val cfg = JSONObject()
+        cfg.put("customMessage", custom.ifBlank { defaultMsgCustom })
+        cfg.put("reigniteMessage", reignite.ifBlank { defaultMsgReignite })
+        cfg.put("expiringMessage", expiring.ifBlank { defaultMsgExpiring })
+        Engine.command("setConfig", cfg.toString())
+        if (!templatesPushed) {
+            templatesPushed = true
+            log("INFO", if (custom.isBlank()) "已下发消息模板（自定义消息留空，用默认模板）" else "已下发消息模板（按配置页设置）")
+        }
+    }
+
     /** 引擎里已有的配置回填到表单，避免用户在手机上重复输入 */
     private fun fillConfigFromEngine() {
         Engine.query("snapshot", null) { text ->
@@ -1046,18 +1091,7 @@ class MainActivity : AppCompatActivity() {
                 val t = cfg.optString("sendTime", "")
                 if (t.isNotBlank()) timeInput.setText(t)
             }
-            if (msgInput.text.isBlank()) {
-                val m = cfg.optString("customMessage", "")
-                if (m.isNotBlank()) msgInput.setText(m)
-            }
-            if (msgReigniteInput.text.isBlank()) {
-                val m = cfg.optString("reigniteMessage", "")
-                if (m.isNotBlank()) msgReigniteInput.setText(m)
-            }
-            if (msgExpiringInput.text.isBlank()) {
-                val m = cfg.optString("expiringMessage", "")
-                if (m.isNotBlank()) msgExpiringInput.setText(m)
-            }
+            // 消息模板不回填：配置页留空 = 使用当前版本默认模板，避免把引擎里旧版残留当作用户配置
         }
     }
 
@@ -1436,6 +1470,7 @@ class MainActivity : AppCompatActivity() {
             }
             "ready" -> {
                 log("INFO", "引擎就绪")
+                pushMsgTemplatesToEngine()
                 refreshSnapshot()
                 if (pendingFetchUsers) {
                     // 页面刚就绪时 DOM 可能还在渲染，稍等 1.5s 再补跑

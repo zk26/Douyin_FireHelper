@@ -689,11 +689,6 @@
         if (row.querySelector('input, textarea, [contenteditable="true"]')) return false;
         return true;
       };
-      const matched = row => {
-        const t = this.#norm(row.textContent);
-        return t === norm || t.includes(norm) || norm.includes(t);
-      };
-
       // 行高护栏：真实结果行高 ≤200px；超过就是列表容器（点中心会落到别人的行上，
       // 这是「期望 A 实际 B」反复出现的主要根源）
       const rowSizeOk = row => {
@@ -701,21 +696,32 @@
         return h > 0 && h <= 200;
       };
 
-      // 优先精确搜索结果类名
-      for (const row of this.#dom.$$('[class*="SearchPanelitem"], [class*="search-result"], [class*="SearchResult"]')) {
-        if (!isUsableRow(row) || !matched(row) || !rowSizeOk(row)) continue;
-        const btn = this.#findButtonInResult(row);
-        if (btn) return row;
+      // 优先精确搜索结果类名：先找完全相等的行，再退回模糊包含（单字昵称防误配）
+      const primaryRows = this.#dom.$$('[class*="SearchPanelitem"], [class*="search-result"], [class*="SearchResult"]').filter(r => isUsableRow(r) && rowSizeOk(r));
+      for (const exactPass of [true, false]) {
+        for (const row of primaryRows) {
+          const t = this.#norm(row.textContent);
+          if (exactPass ? t !== norm : (t !== norm && !t.includes(norm) && !norm.includes(t))) continue;
+          if (this.#findButtonInResult(row)) return row;
+        }
       }
 
-      // 兜底：从昵称节点向上找包含「发消息」的完整结果行
+      // 兜底：从昵称节点向上找包含「发消息」的完整结果行。
+      // 有搜索面板时只在面板内找——全文档扫会把右侧聊天窗口里的消息文本
+      // （如给「晚」搜索时上一轮聊天里的「晚上好」）当成结果行，点了自然切不过去，
+      // 这是「期望 晚，实际 秀枝」反复出现的根源
+      const panel = document.querySelector('[class*="SearchPanel"], [class*="search-panel"]');
+      const scope = panel || document;
       let best = null, bestScore = Infinity;
-      for (const el of this.#dom.$$('[class*="name"], [class*="title"], [class*="nickname"], span, p')) {
+      for (const el of scope.querySelectorAll('[class*="name"], [class*="title"], [class*="nickname"], span, p')) {
         if (!this.#isVisible(el)) continue;
         if (el.closest('input, textarea, [contenteditable="true"]')) continue;
+        // 无面板时的全文档兜底：排除右侧聊天窗口与消息区，聊天内容不是搜索结果
+        if (!panel && el.closest('[class*="RightPanel"], [class*="right-panel"], [class*="message"], [class*="Message"], [class*="msg-item"], [class*="chat-message"]')) continue;
         const t = this.#norm(el.textContent);
         if (!t) continue;
-        if (t !== norm && !t.includes(norm) && !norm.includes(t)) continue;
+        const exact = t === norm;
+        if (!exact && !t.includes(norm) && !norm.includes(t)) continue;
         let row = el.closest('[class*="item"], [class*="Item"], [class*="result"], [class*="Result"], [class*="conversation"], [class*="Conversation"], li, [role="option"], [role="listitem"]');
         if (!row) row = el.parentElement;
         if (!isUsableRow(row)) continue;
@@ -728,8 +734,10 @@
         const a = row.closest('a[href]');
         if (a && !/^(https?:|javascript:|#)/i.test(a.getAttribute('href') || '')) continue;
         const hasChatBtn = !!this.#findButtonInResult(row);
-        const score = (hasChatBtn ? 0 : 1000) + (row.textContent || '').length;
+        // 精确匹配严格优先于模糊包含：单字昵称（「晚」）不再被「包含晚的别的内容」抢走
+        const score = (exact ? 0 : 100) + (hasChatBtn ? 0 : 1000) + (row.textContent || '').length;
         if (score < bestScore) { best = row; bestScore = score; }
+        if (exact && hasChatBtn) break;
       }
       return best;
     }
@@ -1010,32 +1018,51 @@
       this.#dom.enterToSend(editor);
       this.#log.info('发送中...');
 
-      // P0: 更准确的空编辑器检测（处理 <br>、<div><br></div> 等情况）
+      // P0: 等待编辑器清空（Enter 发送后抖音渲染有延迟，固定等 1 秒会误报「仍有内容」），
+      // 轮询最长 6 秒，每 400ms 查一次，清空即认为发送成功
       const isEditorEmpty = (ed) => {
         const text = (ed.innerText || '').replace(/[\n\r\u200b\u00a0]/g, '').trim();
         if (text.length > 0) return false;
         const html = (ed.innerHTML || '').replace(/<br\s*\/?>/gi, '').replace(/<\/?div>/gi, '').replace(/&nbsp;/gi, '').replace(/[\s\u200b\u00a0]/g, '').trim();
         return html.length === 0 || html === '<span></span>' || html === '<p></p>';
       };
-
-      // 快速检查：等 1 秒看编辑器是否清空
-      await Utils.sleep(1000);
       let sent = false;
-      if (isEditorEmpty(editor)) {
-        sent = true;
-        this.#log.success('发送成功');
-      } else {
-        // 编辑器仍有内容，尝试点发送按钮
-        this.#log.warn('编辑器仍有内容，尝试点击发送按钮');
+      for (let i = 0; i < 15 && !sent; i++) {
+        await Utils.sleep(400);
+        if (isEditorEmpty(editor)) {
+          sent = true;
+          this.#log.success('发送成功');
+        }
+      }
+      if (!sent) {
+        // 编辑器迟迟没清空：补点发送按钮兜底（含手机端 send 类名按钮），点完再轮询 3 秒
+        this.#log.warn('Enter 后编辑器仍有内容，尝试点击发送按钮兜底');
         const sendBtn = document.querySelector('.chat-btn') ||
-                        [...document.querySelectorAll('button')].find(b => b.textContent?.includes('发送') && b.offsetParent !== null && !b.disabled);
+                        document.querySelector('[class*="sendBtn"], [class*="send-btn"], [class*="send_btn"]') ||
+                        [...document.querySelectorAll('button, [role="button"]')].find(b => (b.textContent || '').includes('发送') && b.offsetParent !== null && !b.disabled);
         if (sendBtn) {
           this.#dom.click(sendBtn);
-          await Utils.sleep(800);
-          sent = isEditorEmpty(editor);
-          this.#log.info(sent ? '通过发送按钮发送成功' : '发送按钮点击后仍有内容');
+          for (let i = 0; i < 8 && !sent; i++) {
+            await Utils.sleep(400);
+            if (isEditorEmpty(editor)) {
+              sent = true;
+              this.#log.success('通过发送按钮发送成功');
+            }
+          }
+          if (!sent) this.#log.warn('发送按钮点击后编辑器仍有内容');
         } else {
-          this.#log.warn('未找到发送按钮');
+          this.#log.warn('未找到发送按钮，改用最后一条消息校验');
+        }
+      }
+      if (!sent) {
+        // 发送确认兜底：编辑器没清空时以「最后一条消息是自己发的」为准；
+        // 确认不了就清空输入框并如实报失败，绝不虚报成功
+        await Utils.sleep(300);
+        sent = await this.#verifyLastMessage(cleanMsg);
+        if (sent) this.#log.info('编辑器未清空，但最后一条消息为本条，视为发送成功');
+        else {
+          try { this.#dom.inputMsg(editor, ''); } catch (_) {}
+          this.#log.error('发送未确认：编辑器未清空且最后一条消息不匹配，报失败');
         }
       }
 

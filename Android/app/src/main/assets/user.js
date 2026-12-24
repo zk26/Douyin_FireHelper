@@ -260,30 +260,57 @@
     }
 
     /**
-     * P0: 输入消息 — 和 V1 完全一致的流程
-     *  - 先清空编辑器
+     * 编辑器是否为空（处理 <br>、<div><br></div>、&nbsp;、零宽字符等伪空形态）
+     */
+    editorEmpty(editor) {
+      const text = (editor.innerText || '').replace(/[\n\r\u200b-\u200f\u00a0\uFEFF]/g, '').trim();
+      if (text.length > 0) return false;
+      const html = (editor.innerHTML || '').replace(/<br\s*\/?>/gi, '').replace(/<\/?(div|p|span)>/gi, '').replace(/&nbsp;/gi, '').replace(/[\s\u200b-\u200f\u00a0\uFEFF]/g, '').trim();
+      return html.length === 0;
+    }
+
+    /**
+     * P0: 彻底清空编辑器再返回——Slate 受控编辑器下 selectAll 常只选中部分内容，
+     * 直接重输会把新内容和残留拼在一起（实测 17 字消息变 35 字）。三段兜底：
+     * 全选删除 → 键盘级逐段向后删除 → 清 DOM 触发 input，每段都验证确实空了。
+     */
+    async clearEditor(editor) {
+      editor.focus(); this.click(editor); await Utils.sleep(60);
+      let ok = false;
+      try { ok = document.execCommand('selectAll') && document.execCommand('delete'); } catch (_) {}
+      await Utils.sleep(80);
+      if (!this.editorEmpty(editor)) {
+        // 兜底 1：键盘级向后删除（编辑器最认这种输入路径）
+        for (let i = 0; i < 200 && !this.editorEmpty(editor); i++) {
+          try { document.execCommand('deleteContentBackward'); } catch (_) { break; }
+          if (i % 20 === 19) await Utils.sleep(10);
+        }
+        await Utils.sleep(60);
+      }
+      if (!this.editorEmpty(editor)) {
+        // 兜底 2：直接清 DOM 并触发 input，逼受控编辑器重置
+        try {
+          editor.innerHTML = '';
+          editor.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'deleteContentBackward', isComposing: false }));
+        } catch (_) {}
+        await Utils.sleep(80);
+      }
+      return this.editorEmpty(editor);
+    }
+
+    /**
+     * P0: 输入消息
+     *  - 先彻底清空编辑器并验证为空（没清干净绝不输入，避免残留拼接）
      *  - 通过 insertText / Clipboard API 写入
-     *  - 输入后验证内容是否写入
-     *  - 焦点丢失自动恢复
+     *  - message 为空时仅执行清空（校验失败取消发送时用）
      */
     async inputMsg(editor, message) {
       if (!editor) return false;
       // 彻底清除所有前导空白和换行
       const msg = message.replace(/^[\s\u3000\uFEFF\xA0\n\r]+/, '').replace(/[\s\u3000\uFEFF\xA0\n\r]+$/, '');
-      if (!msg) return false;
 
-      // 和 V1 完全一致的流程
-      editor.focus(); this.click(editor); await Utils.sleep(30);
-
-      // 清空（和 V1 一致）
-      let cleared = false;
-      try { cleared = document.execCommand('selectAll'); if (cleared) document.execCommand('delete'); } catch (_) {}
-      if (!cleared) {
-        if (editor.isContentEditable) editor.innerHTML = '<br>';
-        else editor.value = '';
-        editor.dispatchEvent(new Event('input', { bubbles: true }));
-      }
-      await Utils.sleep(50);
+      if (!await this.clearEditor(editor)) return false;
+      if (!msg) return true;
 
       // 逐行逐字符输入（和 V1 一致）
       // 注意：必须按码点迭代（[...line]），不能用 lines[li][ci]——那是 UTF-16 编码单元，
@@ -930,17 +957,20 @@
       const inputOk = await this.#dom.inputMsg(editor, cleanMsg);
       if (!inputOk) { await Utils.sleep(500); const retry = await this.#dom.inputMsg(editor, cleanMsg); if (!retry) return { ok: false, error: '输入失败' }; }
 
-      // P0: 输入内容校验——编辑器里的字与期望逐字比对（忽略空白），
-      // 不符就重输一次，仍不符直接取消发送，绝不把乱码发出去
-      const flat = s => String(s || '').replace(/[\s\u200b\u00a0\uFEFF]/g, '');
+      // P0: 输入内容校验——编辑器里的字与期望逐字比对（忽略空白与零宽/连接符，
+      // emoji 的 ZWJ(U+200D) 会被编辑器规范化，必须同时剥离否则等长也不符）；
+      // 不符就彻底清空重输一次，仍不符直接取消发送，绝不把乱码发出去
+      const flat = s => String(s || '').replace(/[\s\u200b-\u200f\u00a0\uFEFF]/g, '');
       const expect = flat(cleanMsg);
       await Utils.sleep(150);
       if (flat(editor.innerText) !== expect) {
-        this.#log.warn(`输入校验不符（期望 ${expect.length} 字，编辑器 ${flat(editor.innerText).length} 字），清空重输`);
+        const got = flat(editor.innerText);
+        this.#log.warn(`输入校验不符（期望 ${expect.length} 字，编辑器 ${got.length} 字），清空重输 · 编辑器="${got.slice(0, 40)}"`);
         await this.#dom.inputMsg(editor, cleanMsg);
         await Utils.sleep(150);
-        if (flat(editor.innerText) !== expect) {
-          this.#log.error('输入校验仍不符，取消发送（避免发出错乱内容）');
+        const got2 = flat(editor.innerText);
+        if (got2 !== expect) {
+          this.#log.error(`输入校验仍不符（编辑器="${got2.slice(0, 40)}"），取消发送（避免发出错乱内容）`);
           try { this.#dom.inputMsg(editor, ''); } catch (_) {}
           return { ok: false, error: '输入内容校验失败' };
         }

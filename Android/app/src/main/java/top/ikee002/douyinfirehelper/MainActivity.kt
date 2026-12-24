@@ -15,7 +15,9 @@ import android.text.Spannable
 import android.text.SpannableStringBuilder
 import android.text.style.ForegroundColorSpan
 import android.text.style.StyleSpan
+import android.view.MotionEvent
 import android.view.View
+import android.view.animation.OvershootInterpolator
 import android.view.animation.PathInterpolator
 import android.widget.CheckBox
 import android.widget.EditText
@@ -53,6 +55,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var heroProgressText: TextView
     private lateinit var heroProgress: ProgressBar
     private lateinit var heroNext: TextView
+    private lateinit var heroMascot: ImageView
     private lateinit var footVersion: TextView
 
     private lateinit var navOverview: LinearLayout
@@ -108,7 +111,10 @@ class MainActivity : AppCompatActivity() {
     private var pendingFetchUsers = false
     private var downloadingUpdate = false
     private var navIndicatorAnimator: ValueAnimator? = null
+    private var heroProgressAnimator: ValueAnimator? = null
+    private var lastHeroProgress = 0
     private val fluidInterpolator = PathInterpolator(0.2f, 0f, 0f, 1f)
+    private val popInterpolator = OvershootInterpolator(1.8f)
 
     private data class LogLine(val level: String, val time: String, val msg: String)
 
@@ -182,6 +188,24 @@ class MainActivity : AppCompatActivity() {
             interpolator = fluidInterpolator
             addUpdateListener { heroDot.alpha = it.animatedValue as Float }
         }.start()
+        // 吉祥物悬浮：轻微上下漂浮，让首屏更灵动
+        val floatDy = 4f * resources.displayMetrics.density
+        ValueAnimator.ofFloat(0f, -floatDy).apply {
+            duration = 2600
+            repeatMode = ValueAnimator.REVERSE
+            repeatCount = ValueAnimator.INFINITE
+            interpolator = fluidInterpolator
+            addUpdateListener { heroMascot.translationY = it.animatedValue as Float }
+            start()
+        }
+        // 快捷按钮按压回弹：按下微缩、松开弹性回位，和涟漪叠加
+        listOf(
+            findViewById<View>(R.id.btn_send_now),
+            findViewById<View>(R.id.btn_fetch_users),
+            findViewById<View>(R.id.btn_pause),
+            findViewById<View>(R.id.btn_reset_day),
+            btnEngine
+        ).forEach { addPressBounce(it) }
     }
 
     override fun onResume() {
@@ -207,6 +231,7 @@ class MainActivity : AppCompatActivity() {
         heroProgressText = findViewById(R.id.hero_progress_text)
         heroProgress = findViewById(R.id.hero_progress)
         heroNext = findViewById(R.id.hero_next)
+        heroMascot = findViewById(R.id.hero_mascot)
         footVersion = findViewById(R.id.foot_version)
 
         navOverview = findViewById(R.id.nav_overview)
@@ -819,29 +844,108 @@ class MainActivity : AppCompatActivity() {
         Engine.command("togglePause", null)
         paused = !paused
         log("INFO", if (paused) "已暂停，点「继续」恢复" else "已继续")
-        updatePauseButton()
+        updatePauseButton(animate = true)
     }
 
     private fun updateEngineUi() {
         val running = Engine.isRunning()
-        btnEngine.text = if (running) "停止引擎" else "启动引擎"
+        // 引擎开关文案 + 图标：变化时做翻转换装动画（火焰 ↔ 停止）
+        val label = if (running) "停止引擎" else "启动引擎"
+        val icon = if (running) R.drawable.ic_stop else R.drawable.ic_fire
+        if (btnEngine.text.toString() != label) {
+            flipSwap(btnEngine) {
+                btnEngine.text = label
+                btnEngine.setCompoundDrawablesRelativeWithIntrinsicBounds(icon, 0, 0, 0)
+            }
+        }
         if (running) {
-            ovState.text = "运行中"
+            popText(ovState, "运行中")
             heroEngineState.text = "引擎运行中"
         } else {
-            ovState.text = "未启动"
+            popText(ovState, "未启动")
             heroEngineState.text = "引擎未运行"
             setHeroStatus("未启动", R.color.dfh_text_mute)
-            heroDays.text = "--"
-            heroProgressText.text = "0 / 0"
-            heroProgress.progress = 0
+            popText(heroDays, "--")
+            popText(heroProgressText, "0 / 0")
+            animateProgressBar(0)
             heroNext.text = "下次发送 · 等待设定"
-            btnPause.text = "暂停"
+            paused = false
+            updatePauseButton()
         }
     }
 
-    private fun updatePauseButton() {
-        btnPause.text = if (paused) "继续" else "暂停"
+    private fun updatePauseButton(animate: Boolean = false) {
+        val label = if (paused) "继续" else "暂停"
+        val icon = if (paused) R.drawable.ic_play else R.drawable.ic_pause
+        if (animate) {
+            flipSwap(btnPause) {
+                btnPause.text = label
+                btnPause.setCompoundDrawablesRelativeWithIntrinsicBounds(icon, 0, 0, 0)
+            }
+        } else if (btnPause.text.toString() != label) {
+            btnPause.text = label
+            btnPause.setCompoundDrawablesRelativeWithIntrinsicBounds(icon, 0, 0, 0)
+        }
+    }
+
+    // ---------------- 动画助手 ----------------
+
+    /** 翻转换装：视图绕 Y 轴转到 90°（侧面）时替换内容，再从 -90° 转回来，像硬币翻面 */
+    private fun flipSwap(view: View, update: () -> Unit) {
+        view.animate().cancel()
+        view.animate()
+            .rotationY(90f)
+            .setDuration(110)
+            .setInterpolator(fluidInterpolator)
+            .withEndAction {
+                update()
+                view.rotationY = -90f
+                view.animate()
+                    .rotationY(0f)
+                    .setDuration(150)
+                    .setInterpolator(fluidInterpolator)
+                    .start()
+            }
+            .start()
+    }
+
+    /** 数值变化弹跳：文本变了才动，缩小后弹性回位，一眼看出哪个数刚更新 */
+    private fun popText(view: TextView, newText: String) {
+        if (view.text.toString() == newText) return
+        view.text = newText
+        view.animate().cancel()
+        view.scaleX = 0.72f
+        view.scaleY = 0.72f
+        view.animate()
+            .scaleX(1f).scaleY(1f)
+            .setDuration(260)
+            .setInterpolator(popInterpolator)
+            .start()
+    }
+
+    /** 进度条平滑推进：从上次进度滑到新进度，不跳变 */
+    private fun animateProgressBar(target: Int) {
+        if (lastHeroProgress == target) return
+        heroProgressAnimator?.cancel()
+        heroProgressAnimator = ValueAnimator.ofInt(lastHeroProgress, target).apply {
+            duration = 520
+            interpolator = fluidInterpolator
+            addUpdateListener { heroProgress.progress = it.animatedValue as Int }
+            start()
+        }
+        lastHeroProgress = target
+    }
+
+    /** 按压回弹：按下微缩提示「按到了」，松开弹性回位；不消费事件，涟漪照常触发 */
+    private fun addPressBounce(v: View) {
+        v.setOnTouchListener { view, ev ->
+            when (ev.actionMasked) {
+                MotionEvent.ACTION_DOWN -> view.animate().scaleX(0.96f).scaleY(0.96f).setDuration(80).start()
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL ->
+                    view.animate().scaleX(1f).scaleY(1f).setDuration(180).setInterpolator(fluidInterpolator).start()
+            }
+            false
+        }
     }
 
     private fun refreshSnapshot() {
@@ -855,23 +959,23 @@ class MainActivity : AppCompatActivity() {
 
             val sent = snap.optInt("sentCount", 0)
             val total = snap.optInt("totalUsers", 0)
-            heroProgressText.text = "$sent / $total"
-            heroProgress.progress = if (total > 0) (sent * 100 / total).coerceIn(0, 100) else 0
-            ovSent.text = sent.toString()
-            ovTargets.text = "$total 人"
+            popText(heroProgressText, "$sent / $total")
+            animateProgressBar(if (total > 0) (sent * 100 / total).coerceIn(0, 100) else 0)
+            popText(ovSent, sent.toString())
+            popText(ovTargets, "$total 人")
 
             val failed = snap.optJSONArray("failedList")?.length() ?: 0
-            ovFailed.text = failed.toString()
+            popText(ovFailed, failed.toString())
 
             val days = snap.optInt("fireDays", 0)
-            heroDays.text = if (days > 0) days.toString() else "--"
+            popText(heroDays, if (days > 0) days.toString() else "--")
 
             heroNext.text = "下次发送 · " + formatNextTime(snap.optString("nextTime", ""))
 
             val state = snap.optString("state", "")
             if (state.isNotBlank()) {
                 setHeroStatus(stateLabel(state), stateColor(state))
-                ovState.text = if (paused) "已暂停" else stateLabel(state)
+                popText(ovState, if (paused) "已暂停" else stateLabel(state))
             }
         }
     }
@@ -1303,7 +1407,7 @@ class MainActivity : AppCompatActivity() {
                 val user = data?.optString("user")
                 if (to.isNotBlank()) {
                     setHeroStatus(stateDisplay(to, user), stateColor(to))
-                    ovState.text = if (paused) "已暂停" else stateDisplay(to, user)
+                    popText(ovState, if (paused) "已暂停" else stateDisplay(to, user))
                 }
             }
             "cookie_expired" -> {

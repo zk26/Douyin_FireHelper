@@ -1,18 +1,18 @@
 {
   "version": "5.4.15",
-  "changelog": "- **修复补加好友后无法补发**：发送名单的实时同步在引擎忙/页面跳转时会静默失败，引擎还拿着旧名单，点「立即发送」直接走「全部已发送」分支——补加的人永远发不出去，控制台却显示 23/24 的矛盾进度。现在点「立即发送」会先把未同步的配置强制补推一次再启动，并在日志里写明同步结果\n- **替换程序文件期间弹窗提醒**：应用退出到新版重启的空档里，屏幕中央显示置顶的「正在更新抖音续火助手，请稍候…」提示窗，用户不再以为程序崩了；替换完成/失败时自动关闭，另有 120 秒自动关闭兜底，任何一侧意外都不会让窗口常驻\n- 弹窗由替换脚本独立进程承载，失败路径（挪旧包失败、挪新包失败）同样会关闭，本机三阶段实测（可见性 / 异常关闭 / 定时兜底）全部通过",
+  "changelog": "- **修复「第一个好友发送成功后，后续好友搜索永远无结果」**：进入聊天窗口后页面残留上一轮的搜索状态，下一次搜索输入虽已落框但结果面板不再出现（日志反复「未匹配到搜索结果」直到重试耗尽）；现在每次搜索前先 Escape 关掉残留的下拉面板并清空搜索框，再收集页面内全部可见候选输入框逐个尝试，某个框出不了结果就自动换下一个\n- **搜索失败日志新增文本采样**：无结果时原来只打印候选元素的类名，无法区分「结果没渲染」还是「渲染了但匹配失败」；现在同时打印可见候选的文本内容（截断采样），远程定位不再靠猜\n- 构建：修复本机 `JAVA_HOME` 指向 `bin` 子目录导致 gradlew 无法启动的问题（构建脚本改用正确 JDK 路径）",
   "userscript": {
     "meta": "https://gcore.jsdelivr.net/gh/zk26/Douyin_FireHelper@main/update/DouyinFireHelper.meta.js",
     "install": "https://gcore.jsdelivr.net/gh/zk26/Douyin_FireHelper@main/DouyinFireHelper.user.js"
   },
   "android": {
-    "version": "5.4.23",
-    "url": "https://github.com/zk26/Douyin_FireHelper/releases",
-    "sha256": "8f4407dc64b02e36c00642a745b9ed1154119ac075833b1da4ccd51affc52d2d"
+    "version": "5.4.24",
+    "url": "https://github.com/zk26/Douyin_FireHelper/releases/download/v5.4.24/DouyinFireHelper.apk",
+    "sha256": "a084d6f19068cdcd3250cc2486e53e346a44f6e5019bfbb28aedec3a92ab40a4"
   },
   "windows": {
     "version": "5.4.15",
-    "url": "https://github.com/zk26/Douyin_FireHelper/releases",
+    "url": "https://github.com/zk26/Douyin_FireHelper/releases/download/v5.4.15/DouyinFireHelper.exe",
     "sha256": "93891d7836c937a99ee6abc3b534bda244718d2eb54bf86642824ce9f8b39787"
   }
 }

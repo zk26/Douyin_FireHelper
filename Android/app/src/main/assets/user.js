@@ -449,26 +449,36 @@
     async #doSearch(username, attempt) {
       this.#log.info(`搜索用户: ${username}`);
       try {
-        const si = await this.#findSearchInput();
-        if (!si) return { ok: false, error: '未找到搜索框' };
-        si.focus(); this.#dom.click(si); await Utils.sleep(100);
-        this.#dom.setReactVal(si, ''); await Utils.sleep(200);
-        await this.#dom.typeChars(si, username);
-        await Utils.sleep(150);
-        await this.#pressEnter(si);
-        this.#log.info(`已输入: ${username}`);
+        const inputs = await this.#findSearchInputs();
+        if (!inputs.length) return { ok: false, error: '未找到搜索框' };
 
-        // 手机端实测：回车事件可能不触发搜索。先短等 2.5 秒，无果就找「搜索」提交按钮兜底，
-        // 再给足 5 秒等结果（首查索引偏慢）
-        let item = await this.#waitForSearchResult(username, 2500);
-        if (!item) {
-          const sBtn = this.#findSearchSubmit();
-          if (sBtn) {
-            this.#log.warn('回车后无结果，点击「搜索」提交按钮兜底');
-            this.#dom.clickReal(sBtn);
+        // 逐个候选框尝试：某个框输入后始终出不了结果（手机端残留状态/选错框）就清空换下一个
+        let item = null, si = inputs[0];
+        for (let idx = 0; idx < inputs.length && !item; idx++) {
+          si = inputs[idx];
+          if (idx > 0) this.#log.warn(`搜索框 #${idx} 无结果，换候选框 #${idx + 1} 重试`);
+          si.focus(); this.#dom.click(si); await Utils.sleep(100);
+          // 手机端实测：上一个用户的搜索面板可能还开着，先 Escape 关掉再清空
+          this.#closeSearchPanel(si);
+          this.#dom.setReactVal(si, ''); await Utils.sleep(200);
+          await this.#dom.typeChars(si, username);
+          await Utils.sleep(150);
+          await this.#pressEnter(si);
+          this.#log.info(`已输入: ${username}`);
+
+          // 手机端实测：回车事件可能不触发搜索。先短等 2.5 秒，无果就找「搜索」提交按钮兜底，
+          // 再给足 5 秒等结果（首查索引偏慢）
+          item = await this.#waitForSearchResult(username, 2500);
+          if (!item) {
+            const sBtn = this.#findSearchSubmit();
+            if (sBtn) {
+              this.#log.warn('回车后无结果，点击「搜索」提交按钮兜底');
+              this.#dom.clickReal(sBtn);
+            }
           }
+          if (!item) item = await this.#waitForSearchResult(username, 5000);
+          if (!item) this.#dom.setReactVal(si, '');
         }
-        if (!item) item = await this.#waitForSearchResult(username, 5000);
 
         // P1: 只有在没有任何匹配结果时才判定用户不存在
         if (!item && this.#checkNoUser()) {
@@ -494,9 +504,16 @@
           } else {
             const candidates = this.#dom.$$('[class*="SearchPanelitem"], [class*="search-result"], [class*="SearchResult"], [class*="item"], [class*="Item"]').filter(el => this.#isVisible(el));
             const sample = candidates.slice(0, 5).map(el => String(el.className || el.tagName).slice(0, 80)).join(' | ');
+            // 文本采样：判断目标名到底渲染出来了没有（渲染了说明是匹配逻辑问题，没渲染说明结果面板没打开）
+            const texts = [];
+            for (const el of candidates) {
+              const t = (el.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 20);
+              if (t && !texts.includes(t)) texts.push(t);
+              if (texts.length >= 8) break;
+            }
             // 搜索框当前值：确认输入是否真的落进去了（setReactVal/typeChars 在 WebView 可能失效）
             const siVal = String(si.value !== undefined && si.value !== null ? si.value : (si.textContent || '')).trim();
-            this.#log.warn(`未匹配到搜索结果，搜索框当前值「${siVal.slice(0, 24) || '(空)'}」${siVal ? '' : '（输入疑似未落框）'}，可见候选 ${candidates.length} 个${sample ? '，类名: ' + sample : ''}`);
+            this.#log.warn(`未匹配到搜索结果，搜索框当前值「${siVal.slice(0, 24) || '(空)'}」${siVal ? '' : '（输入疑似未落框）'}，可见候选 ${candidates.length} 个${sample ? '，类名: ' + sample : ''}${texts.length ? '，文本: ' + texts.join(' | ') : ''}`);
             this.#dom.setReactVal(si, '');
             return { ok: false, error: '未找到聊天按钮', warmup: attempt === 0 };
           }
@@ -586,8 +603,11 @@
         .toLowerCase();
     }
 
-    /** 多策略定位可见搜索框，避免误选隐藏输入框 */
-    async #findSearchInput() {
+    /** 多策略收集可见搜索框候选（按优先级去重排序）。
+     *  手机端实测：进入聊天窗口后，页面里可能同时有多个文本输入框，
+     *  单选一个固定候选时输入会落进不生效的框（值在、结果面板永不出现），
+     *  因此返回全部候选逐个尝试 */
+    async #findSearchInputs() {
       const selectors = [
         'input.semi-input[placeholder="搜索"][type="text"]',
         'input[placeholder="搜索"]',
@@ -596,14 +616,28 @@
         'input[type="text"][class*="search"]',
         'input[type="text"][class*="Search"]',
       ];
+      try { await this.#dom.wait(selectors[0], 2000); } catch (_) { /* 没有首选框就靠下面的兜底 */ }
+      const seen = new Set(); const out = [];
       for (const sel of selectors) {
-        const el = await this.#dom.wait(sel, 2000);
-        if (this.#isVisible(el)) return el;
+        for (const el of this.#dom.$$(sel)) {
+          if (seen.has(el) || !this.#isVisible(el)) continue;
+          seen.add(el); out.push(el);
+        }
       }
-      for (const inp of this.#dom.$$('input[type="text"]')) {
-        if (this.#isVisible(inp) && inp.placeholder) return inp;
+      if (!out.length) {
+        for (const inp of this.#dom.$$('input[type="text"]')) {
+          if (this.#isVisible(inp) && inp.placeholder) out.push(inp);
+        }
       }
-      return null;
+      return out;
+    }
+
+    /** 关闭可能残留的搜索下拉/面板（Escape + 失焦），让搜索框回到首次搜索成功的初始状态 */
+    #closeSearchPanel(si) {
+      try {
+        ['keydown', 'keyup'].forEach(t => si.dispatchEvent(new KeyboardEvent(t, { key: 'Escape', code: 'Escape', keyCode: 27, which: 27, bubbles: true, cancelable: true, composed: true })));
+        si.blur();
+      } catch (_) { /* ignore */ }
     }
 
     #isVisible(el) {
@@ -718,8 +752,8 @@
 
       // 兜底：从昵称节点向上找包含「发消息」的完整结果行。
       // 有搜索面板时只在面板内找——全文档扫会把右侧聊天窗口里的消息文本
-      // （如给「晚」搜索时上一轮聊天里的「晚上好」）当成结果行，点了自然切不过去，
-      // 这是「期望 晚，实际 秀枝」反复出现的根源
+      // （昵称与聊天内容可能包含同样的字）当成结果行，点了自然切不过去，
+      // 这是「期望 A 实际 B」串台反复出现的根源
       const panel = document.querySelector('[class*="SearchPanel"], [class*="search-panel"]');
       const scope = panel || document;
       let best = null, bestScore = Infinity;
@@ -745,7 +779,7 @@
         const a = row.closest('a[href]');
         if (a && !/^(https?:|javascript:|#)/i.test(a.getAttribute('href') || '')) continue;
         const hasChatBtn = !!this.#findButtonInResult(row);
-        // 精确匹配严格优先于模糊包含：单字昵称（「晚」）不再被「包含晚的别的内容」抢走
+        // 精确匹配严格优先于模糊包含：单字昵称不再被「包含同字的别的内容」抢走
         const score = (exact ? 0 : 100) + (hasChatBtn ? 0 : 1000) + (row.textContent || '').length;
         if (score < bestScore) { best = row; bestScore = score; }
         if (exact && hasChatBtn) break;

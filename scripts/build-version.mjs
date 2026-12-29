@@ -216,7 +216,8 @@ function syncAndroidAssets(androidVersion, desktopVersion) {
 function changelogFor(version) {
   if (!fs.existsSync(P.readme)) return '';
   const lines = fs.readFileSync(P.readme, 'utf8').split(/\r?\n/);
-  const start = lines.findIndex((l) => new RegExp(`^#{2,4}\\s*v${version.replace(/\./g, '\\.')}\\s*$`).test(l.trim()));
+  // 标题允许带平台后缀，如「### v5.4.24（手机端）」；后缀不参与版本匹配
+  const start = lines.findIndex((l) => new RegExp(`^#{2,4}\\s*v${version.replace(/\./g, '\\.')}(?:\\s*[（(].*[）)])?\\s*$`).test(l.trim()));
   if (start === -1) return '';
   const out = [];
   for (let i = start + 1; i < lines.length; i++) {

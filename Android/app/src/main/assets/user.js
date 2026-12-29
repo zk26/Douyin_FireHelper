@@ -452,17 +452,23 @@
         const inputs = await this.#findSearchInputs();
         if (!inputs.length) return { ok: false, error: '未找到搜索框' };
 
-        // 逐个候选框尝试：某个框输入后始终出不了结果（手机端残留状态/选错框）就清空换下一个
+        // 逐个候选框尝试：某个框输入落不进去（死的/聊天记录搜索框）或出不了结果就换下一个
         let item = null, si = inputs[0];
         for (let idx = 0; idx < inputs.length && !item; idx++) {
           si = inputs[idx];
           if (idx > 0) this.#log.warn(`搜索框 #${idx} 无结果，换候选框 #${idx + 1} 重试`);
+          // 已被页面卸载的游离节点（残留面板关闭时会被卸载）直接跳过
+          if (!si.isConnected) { this.#log.warn(`搜索框 #${idx + 1} 已从页面移除，跳过`); continue; }
           si.focus(); this.#dom.click(si); await Utils.sleep(100);
-          // 手机端实测：上一个用户的搜索面板可能还开着，先 Escape 关掉再清空
-          this.#closeSearchPanel(si);
           this.#dom.setReactVal(si, ''); await Utils.sleep(200);
           await this.#dom.typeChars(si, username);
           await Utils.sleep(150);
+          // 输入落框校验：没落进去立即换下一个候选，不白白等回车和结果超时
+          if (!this.#typedOk(si, username)) {
+            this.#log.warn(`输入未落框（候选 #${idx + 1} 类名 ${String(si.className || si.tagName).slice(0, 60)}），换下一个搜索框`);
+            this.#dom.setReactVal(si, '');
+            continue;
+          }
           await this.#pressEnter(si);
           this.#log.info(`已输入: ${username}`);
 
@@ -513,7 +519,7 @@
             }
             // 搜索框当前值：确认输入是否真的落进去了（setReactVal/typeChars 在 WebView 可能失效）
             const siVal = String(si.value !== undefined && si.value !== null ? si.value : (si.textContent || '')).trim();
-            this.#log.warn(`未匹配到搜索结果，搜索框当前值「${siVal.slice(0, 24) || '(空)'}」${siVal ? '' : '（输入疑似未落框）'}，可见候选 ${candidates.length} 个${sample ? '，类名: ' + sample : ''}${texts.length ? '，文本: ' + texts.join(' | ') : ''}`);
+            this.#log.warn(`未匹配到搜索结果（已试 ${inputs.length} 个搜索框），最后候选当前值「${siVal.slice(0, 24) || '(空)'}」${siVal ? '' : '（输入疑似未落框）'}，可见候选 ${candidates.length} 个${sample ? '，类名: ' + sample : ''}${texts.length ? '，文本: ' + texts.join(' | ') : ''}`);
             this.#dom.setReactVal(si, '');
             return { ok: false, error: '未找到聊天按钮', warmup: attempt === 0 };
           }
@@ -604,19 +610,19 @@
     }
 
     /** 多策略收集可见搜索框候选（按优先级去重排序）。
-     *  手机端实测：进入聊天窗口后，页面里可能同时有多个文本输入框，
-     *  单选一个固定候选时输入会落进不生效的框（值在、结果面板永不出现），
-     *  因此返回全部候选逐个尝试 */
+     *  手机端实测：进入聊天窗口后页面里会出现聊天记录搜索框，输入落进去
+     *  永远不会出会话搜索结果，所以会话列表头部的结构化选择器必须排在
+     *  泛化选择器前面，并且配合输入落框校验逐个候选尝试 */
     async #findSearchInputs() {
       const selectors = [
-        'input.semi-input[placeholder="搜索"][type="text"]',
-        'input[placeholder="搜索"]',
         '.searchSearchInputinput_box input',
         '.LeftPanelHeadersearch input',
+        'input.semi-input[placeholder="搜索"][type="text"]',
+        'input[placeholder="搜索"]',
         'input[type="text"][class*="search"]',
         'input[type="text"][class*="Search"]',
       ];
-      try { await this.#dom.wait(selectors[0], 2000); } catch (_) { /* 没有首选框就靠下面的兜底 */ }
+      try { await this.#dom.wait(selectors[0], 1500); } catch (_) { /* 没有首选框就靠下面的兜底 */ }
       const seen = new Set(); const out = [];
       for (const sel of selectors) {
         for (const el of this.#dom.$$(sel)) {
@@ -632,12 +638,11 @@
       return out;
     }
 
-    /** 关闭可能残留的搜索下拉/面板（Escape + 失焦），让搜索框回到首次搜索成功的初始状态 */
-    #closeSearchPanel(si) {
-      try {
-        ['keydown', 'keyup'].forEach(t => si.dispatchEvent(new KeyboardEvent(t, { key: 'Escape', code: 'Escape', keyCode: 27, which: 27, bubbles: true, cancelable: true, composed: true })));
-        si.blur();
-      } catch (_) { /* ignore */ }
+    /** 输入是否真的落框：手机端 WebView 里部分输入框是死的/不是会话搜索框，
+     *  值落不进去或落进去不触发结果面板，必须逐字输入后校验再继续 */
+    #typedOk(si, username) {
+      const v = String(si.value !== undefined && si.value !== null ? si.value : (si.textContent || ''));
+      return !!v && this.#norm(v).includes(this.#norm(username));
     }
 
     #isVisible(el) {

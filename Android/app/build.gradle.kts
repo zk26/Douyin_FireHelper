@@ -22,8 +22,8 @@ android {
         applicationId = "top.ikee002.douyinfirehelper"
         minSdk = 30
         targetSdk = 36
-        versionCode = 50424
-        versionName = "5.4.24"
+        versionCode = 50425
+        versionName = "5.4.25"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

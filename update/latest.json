@@ -1,14 +1,14 @@
 {
   "version": "5.4.15",
-  "changelog": "- **修复「第一个好友发送成功后，后续好友搜索永远无结果」**：进入聊天窗口后页面残留上一轮的搜索状态，下一次搜索输入虽已落框但结果面板不再出现（日志反复「未匹配到搜索结果」直到重试耗尽）；现在每次搜索前先 Escape 关掉残留的下拉面板并清空搜索框，再收集页面内全部可见候选输入框逐个尝试，某个框出不了结果就自动换下一个\n- **搜索失败日志新增文本采样**：无结果时原来只打印候选元素的类名，无法区分「结果没渲染」还是「渲染了但匹配失败」；现在同时打印可见候选的文本内容（截断采样），远程定位不再靠猜\n- 构建：修复本机 `JAVA_HOME` 指向 `bin` 子目录导致 gradlew 无法启动的问题（构建脚本改用正确 JDK 路径）",
+  "changelog": "- **修复 v5.4.24 引入的「输入疑似未落框（值为空）」回归**：上一版搜索前发 Escape 关残留面板，会把搜索框连同面板一起从页面卸载，之后输入全部落在游离节点上（日志「搜索框当前值(空)」）；已移除 Escape，改为跳过已从页面移除的游离节点\n- **修复「刚发完一个人，下一个人搜索永远无结果」的真正根因**：进入聊天窗口后页面里会出现聊天记录搜索框，泛化的 `input[placeholder=\"搜索\"]` 会先命中它——输入落进去值是有的，但永远不会出会话搜索结果；现在把会话列表头部的结构化选择器排在最前，并在逐字符输入后立即校验值是否真的落框，没落框（死框/聊天记录搜索框）直接换下一个候选，不再干等回车和结果超时\n- 每个候选框失败耗时从 ~8 秒降到 <1 秒，多候选重试整体提速明显",
   "userscript": {
     "meta": "https://gcore.jsdelivr.net/gh/zk26/Douyin_FireHelper@main/update/DouyinFireHelper.meta.js",
     "install": "https://gcore.jsdelivr.net/gh/zk26/Douyin_FireHelper@main/DouyinFireHelper.user.js"
   },
   "android": {
-    "version": "5.4.24",
-    "url": "https://github.com/zk26/Douyin_FireHelper/releases/download/v5.4.24/DouyinFireHelper.apk",
-    "sha256": "a084d6f19068cdcd3250cc2486e53e346a44f6e5019bfbb28aedec3a92ab40a4"
+    "version": "5.4.25",
+    "url": "https://github.com/zk26/Douyin_FireHelper/releases/download/v5.4.25/DouyinFireHelper.apk",
+    "sha256": "338cb97a7879a17e11d419ec8c74d285b3f136172eb64876d9b788deda0465d1"
   },
   "windows": {
     "version": "5.4.15",

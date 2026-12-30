@@ -507,17 +507,9 @@
           await this.#pressEnter(si);
           this.#log.info(`已输入: ${username}`);
 
-          // 手机端实测：回车事件可能不触发搜索。先短等 2.5 秒，无果就找「搜索」提交按钮兜底，
-          // 再给足 5 秒等结果（首查索引偏慢）
-          item = await this.#waitForSearchResult(username, 2500);
-          if (!item) {
-            const sBtn = this.#findSearchSubmit();
-            if (sBtn) {
-              this.#log.warn('回车后无结果，点击「搜索」提交按钮兜底');
-              this.#dom.clickReal(sBtn);
-            }
-          }
-          if (!item) item = await this.#waitForSearchResult(username, 5000);
+          // 流程：输入名字 → 直接回车触发搜索。部分页面没有「搜索」提交按钮，
+          // 不再做按钮兜底，回车等结果即可（结果匹配与聊天对象校验在后面各环节）
+          item = await this.#waitForSearchResult(username, 6000);
           if (!item) this.#dom.setReactVal(si, '');
         }
 
@@ -689,6 +681,8 @@
     async #pressEnter(el) {
       try { el.focus(); } catch (_) {}
       ['keydown', 'keypress', 'keyup'].forEach(t => this.#dom.keyEvent(el, t, 'Enter'));
+      // 部分搜索框依赖 WebKit 的 search 事件触发查询
+      try { el.dispatchEvent(new Event('search', { bubbles: true })); } catch (_) { /* ignore */ }
       try {
         if (window.__dfhHost && typeof window.__dfhHost.emit === 'function') {
           window.__dfhHost.emit('pressEnter', '{}');
@@ -705,19 +699,6 @@
         const item = this.#findSearchResult(username);
         if (item) return item;
         await Utils.sleep(150);
-      }
-      return null;
-    }
-
-    /** 查找搜索面板里的提交按钮（「搜索 / 查找」字样），不存在返回 null */
-    #findSearchSubmit() {
-      const panel = document.querySelector('[class*="SearchPanel"], [class*="search-panel"]');
-      const scope = panel || document;
-      for (const btn of scope.querySelectorAll('button, [role="button"], [class*="btn"], [class*="Btn"]')) {
-        if (this.#ownUi(btn)) continue;
-        if (btn.offsetParent === null) continue;
-        const t = (btn.textContent || '').trim();
-        if (t === '搜索' || t === '查找') return btn;
       }
       return null;
     }

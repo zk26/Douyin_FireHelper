@@ -394,6 +394,38 @@
       }
       input.dispatchEvent(new Event('change', { bubbles: true }));
     }
+
+    /**
+     * 手机端兜底：execCommand 走浏览器真实编辑管线输入。
+     * 合成 value+InputEvent 只是改了 DOM 值，部分 WebView 输入框页面的搜索逻辑
+     * 不认这种合成输入（值落框但搜索面板永远不弹出）；insertText 由编辑管线产生
+     * 真实 beforeinput/input 事件，任何框架都能收到。聊天编辑器在手机端同路径输入成功过。
+     */
+    async typeViaCommand(input, text) {
+      try {
+        input.focus();
+        // 先清残留：全选删除，失败再逐字向后删
+        let cleared = false;
+        try { if (input.select) input.select(); cleared = document.execCommand('delete'); } catch (_) {}
+        let guard = 0;
+        while (String(input.value || '') && guard++ < 40) {
+          try { if (!document.execCommand('deleteContentBackward')) break; } catch (_) { break; }
+        }
+        // 整串原子插入，失败退回逐字符
+        let ok = false;
+        try { ok = document.execCommand('insertText', false, text); } catch (_) {}
+        if (!ok || String(input.value || '') !== text) {
+          for (const ch of text) {
+            let c = false;
+            try { c = document.execCommand('insertText', false, ch); } catch (_) {}
+            if (!c) return false;
+            await Utils.sleep(20 + Math.random() * 30);
+          }
+        }
+        input.dispatchEvent(new Event('change', { bubbles: true }));
+        return String(input.value || '') === text;
+      } catch (_) { return false; }
+    }
   }
 
   // ============================================================
@@ -453,7 +485,7 @@
         if (!inputs.length) return { ok: false, error: '未找到搜索框' };
 
         // 逐个候选框尝试：某个框输入落不进去（死的/聊天记录搜索框）或出不了结果就换下一个
-        let item = null, si = inputs[0];
+        let item = null, si = inputs[0], landed = false;
         for (let idx = 0; idx < inputs.length && !item; idx++) {
           si = inputs[idx];
           if (idx > 0) this.#log.warn(`搜索框 #${idx} 无结果，换候选框 #${idx + 1} 重试`);
@@ -461,10 +493,13 @@
           if (!si.isConnected) { this.#log.warn(`搜索框 #${idx + 1} 已从页面移除，跳过`); continue; }
           si.focus(); this.#dom.click(si); await Utils.sleep(100);
           this.#dom.setReactVal(si, ''); await Utils.sleep(200);
-          await this.#dom.typeChars(si, username);
+          // 手机端：合成 value+InputEvent 可能不触发页面搜索逻辑，先走真实编辑管线
+          landed = await this.#dom.typeViaCommand(si, username) && this.#typedOk(si, username);
+          if (!landed) await this.#dom.typeChars(si, username);
           await Utils.sleep(150);
           // 输入落框校验：没落进去立即换下一个候选，不白白等回车和结果超时
           if (!this.#typedOk(si, username)) {
+            landed = false;
             this.#log.warn(`输入未落框（候选 #${idx + 1} 类名 ${String(si.className || si.tagName).slice(0, 60)}），换下一个搜索框`);
             this.#dom.setReactVal(si, '');
             continue;
@@ -517,9 +552,8 @@
               if (t && !texts.includes(t)) texts.push(t);
               if (texts.length >= 8) break;
             }
-            // 搜索框当前值：确认输入是否真的落进去了（setReactVal/typeChars 在 WebView 可能失效）
-            const siVal = String(si.value !== undefined && si.value !== null ? si.value : (si.textContent || '')).trim();
-            this.#log.warn(`未匹配到搜索结果（已试 ${inputs.length} 个搜索框），最后候选当前值「${siVal.slice(0, 24) || '(空)'}」${siVal ? '' : '（输入疑似未落框）'}，可见候选 ${candidates.length} 个${sample ? '，类名: ' + sample : ''}${texts.length ? '，文本: ' + texts.join(' | ') : ''}`);
+            // 落框状态在输入时已记录（此处读到的是清空后的值，不能再拿来判断是否落框）
+            this.#log.warn(`未匹配到搜索结果（已试 ${inputs.length} 个搜索框，输入${landed ? '已落框但未出结果面板' : '疑似未落框'}），可见候选 ${candidates.length} 个${sample ? '，类名: ' + sample : ''}${texts.length ? '，文本: ' + texts.join(' | ') : ''}`);
             this.#dom.setReactVal(si, '');
             return { ok: false, error: '未找到聊天按钮', warmup: attempt === 0 };
           }

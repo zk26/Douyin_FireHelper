@@ -1,18 +1,18 @@
 {
   "version": "5.4.15",
-  "changelog": "- **修复 v5.4.24 引入的「输入疑似未落框（值为空）」回归**：上一版搜索前发 Escape 关残留面板，会把搜索框连同面板一起从页面卸载，之后输入全部落在游离节点上（日志「搜索框当前值(空)」）；已移除 Escape，改为跳过已从页面移除的游离节点\n- **修复「刚发完一个人，下一个人搜索永远无结果」的真正根因**：进入聊天窗口后页面里会出现聊天记录搜索框，泛化的 `input[placeholder=\"搜索\"]` 会先命中它——输入落进去值是有的，但永远不会出会话搜索结果；现在把会话列表头部的结构化选择器排在最前，并在逐字符输入后立即校验值是否真的落框，没落框（死框/聊天记录搜索框）直接换下一个候选，不再干等回车和结果超时\n- 每个候选框失败耗时从 ~8 秒降到 <1 秒，多候选重试整体提速明显",
+  "changelog": "- **修复搜索永远无结果（后续好友全部发送失败）**：原来用合成 value+InputEvent 把值塞进搜索框，手机端 WebView 页面的搜索逻辑不认这种输入，值落框了但搜索面板始终不弹出——此前个别好友能发出去只是「会话列表兜底」碰巧匹配到最近聊过的人，不在最近会话列表里的好友全军覆没；现在优先用 `execCommand('insertText')` 走浏览器真实编辑管线输入（与聊天编辑器同路径，手机端已验证可行），失败再退回合成输入\n- **修正失败日志误报「输入疑似未落框」**：原日志在代码自行清空搜索框之后才读值判断，永远显示未落框；改为记录输入时的真实落框状态，日志如实显示「已落框但未出结果面板」或「疑似未落框」",
   "userscript": {
     "meta": "https://gcore.jsdelivr.net/gh/zk26/Douyin_FireHelper@main/update/DouyinFireHelper.meta.js",
     "install": "https://gcore.jsdelivr.net/gh/zk26/Douyin_FireHelper@main/DouyinFireHelper.user.js"
   },
   "android": {
-    "version": "5.4.25",
-    "url": "https://github.com/zk26/Douyin_FireHelper/releases/download/v5.4.25/DouyinFireHelper.apk",
+    "version": "5.4.26",
+    "url": "https://github.com/zk26/Douyin_FireHelper/releases",
     "sha256": "338cb97a7879a17e11d419ec8c74d285b3f136172eb64876d9b788deda0465d1"
   },
   "windows": {
     "version": "5.4.15",
-    "url": "https://github.com/zk26/Douyin_FireHelper/releases/download/v5.4.15/DouyinFireHelper.exe",
+    "url": "https://github.com/zk26/Douyin_FireHelper/releases",
     "sha256": "93891d7836c937a99ee6abc3b534bda244718d2eb54bf86642824ce9f8b39787"
   }
 }

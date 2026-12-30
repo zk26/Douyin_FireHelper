@@ -1,18 +1,18 @@
 {
   "version": "5.4.15",
-  "changelog": "- **搜索流程简化**：输入名字后直接回车触发搜索，不再查找/点击「搜索」提交按钮（实测部分页面根本没有该按钮，导致回车后白白兜底等待）；回车事件额外派发 WebKit `search` 事件兜底，等待结果统一为 6 秒\n- 保留完整链路校验：结果行精确匹配 → 打开聊天窗口 → 标题与搜索人一致才发送，不一致自动重试\n- **新增「可视化调试」模式**：配置页新增「可视化调试」按钮（需先启动引擎），打开后把引擎正在操作的抖音页面实时显示在手机屏幕上——自动搜索点了哪个框、结果面板有没有弹出、聊天窗口有没有打开全程可见，出问题直接截图反馈即可定位\n- 引擎 WebView 仍由后台统一管理，退出调试页后自动化继续离屏运行，登录态与发送进度不受影响",
+  "changelog": "- **修复「搜索框有名字但搜索面板不弹出」**：整串贴入会让页面的去抖搜索一次性收到「瞬间贴入」的值而不弹结果面板（输入落框、面板永远不开）；现在固定走真实编辑管线逐字输入，一个字一个字打，让页面搜索逻辑随输入自然触发，不再出现整串贴入被吞的情况\n- **输入后先等搜索面板自己弹出，再回车兜底**：逐字输入已产生完整 input 事件流，多数情况搜索面板随输入即出、跳过回车；弹不出来才触发回车，等待更充分；第二次内部尝试还会放慢输入节奏（逐字 90-180ms），给页面搜索更多反应时间\n- **可视化调试页布局重做**：画面卡片按 1280×800 视口等比贴合居中，不再撑满整屏留下大片空白；提示收成一行胶囊紧贴顶栏，顶栏新增「重新挂载」按钮，引擎未运行时显示空状态提示",
   "userscript": {
     "meta": "https://gcore.jsdelivr.net/gh/zk26/Douyin_FireHelper@main/update/DouyinFireHelper.meta.js",
     "install": "https://gcore.jsdelivr.net/gh/zk26/Douyin_FireHelper@main/DouyinFireHelper.user.js"
   },
   "android": {
-    "version": "5.4.27",
-    "url": "https://github.com/zk26/Douyin_FireHelper/releases/download/v5.4.27/DouyinFireHelper.apk",
+    "version": "5.5.0",
+    "url": "https://github.com/zk26/Douyin_FireHelper/releases",
     "sha256": "05817ab192e2e55809178282b9c8b8c38d2e66d109daa88e00674048e9a8b190"
   },
   "windows": {
     "version": "5.4.15",
-    "url": "https://github.com/zk26/Douyin_FireHelper/releases/download/v5.4.15/DouyinFireHelper.exe",
+    "url": "https://github.com/zk26/Douyin_FireHelper/releases",
     "sha256": "93891d7836c937a99ee6abc3b534bda244718d2eb54bf86642824ce9f8b39787"
   }
 }

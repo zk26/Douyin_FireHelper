@@ -382,15 +382,15 @@
       input.dispatchEvent(new Event('change', { bubbles: true }));
     }
 
-    /** 逐字符输入到 React 受控输入框 */
-    async typeChars(input, text) {
+    /** 逐字符输入到 React 受控输入框（slow=true 放慢节奏，给页面搜索留反应时间） */
+    async typeChars(input, text, slow = false) {
       const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
       let cur = '';
       for (const ch of text) {
         cur += ch; setter.call(input, cur);
         const tracker = input._valueTracker; if (tracker) tracker.setValue(cur.slice(0, -1));
         input.dispatchEvent(new InputEvent('input', { bubbles: true, cancelable: true, data: ch, inputType: 'insertText' }));
-        await Utils.sleep(30 + Math.random() * 40);
+        await Utils.sleep(slow ? 90 + Math.random() * 90 : 30 + Math.random() * 40);
       }
       input.dispatchEvent(new Event('change', { bubbles: true }));
     }
@@ -400,8 +400,11 @@
      * 合成 value+InputEvent 只是改了 DOM 值，部分 WebView 输入框页面的搜索逻辑
      * 不认这种合成输入（值落框但搜索面板永远不弹出）；insertText 由编辑管线产生
      * 真实 beforeinput/input 事件，任何框架都能收到。聊天编辑器在手机端同路径输入成功过。
+     * 整串原子插入会让页面的去抖搜索一次收到「瞬间贴入」的值而弹不出面板
+     * （输入框有名字但搜索永远不触发），因此固定逐字插入，一个字一个字打，
+     * slow=true 时再放慢节奏（第二次尝试用），给搜索更多反应时间。
      */
-    async typeViaCommand(input, text) {
+    async typeViaCommand(input, text, slow = false) {
       try {
         input.focus();
         // 先清残留：全选删除，失败再逐字向后删
@@ -411,16 +414,12 @@
         while (String(input.value || '') && guard++ < 40) {
           try { if (!document.execCommand('deleteContentBackward')) break; } catch (_) { break; }
         }
-        // 整串原子插入，失败退回逐字符
-        let ok = false;
-        try { ok = document.execCommand('insertText', false, text); } catch (_) {}
-        if (!ok || String(input.value || '') !== text) {
-          for (const ch of text) {
-            let c = false;
-            try { c = document.execCommand('insertText', false, ch); } catch (_) {}
-            if (!c) return false;
-            await Utils.sleep(20 + Math.random() * 30);
-          }
+        // 逐字符真实插入，绝不整串贴入
+        for (const ch of text) {
+          let c = false;
+          try { c = document.execCommand('insertText', false, ch); } catch (_) {}
+          if (!c) return false;
+          await Utils.sleep(slow ? 90 + Math.random() * 90 : 40 + Math.random() * 50);
         }
         input.dispatchEvent(new Event('change', { bubbles: true }));
         return String(input.value || '') === text;
@@ -485,6 +484,8 @@
         if (!inputs.length) return { ok: false, error: '未找到搜索框' };
 
         // 逐个候选框尝试：某个框输入落不进去（死的/聊天记录搜索框）或出不了结果就换下一个
+        // 第二次内部尝试放慢输入节奏：逐字慢打，给页面搜索更多反应时间
+        const slow = attempt === 1;
         let item = null, si = inputs[0], landed = false;
         for (let idx = 0; idx < inputs.length && !item; idx++) {
           si = inputs[idx];
@@ -493,9 +494,9 @@
           if (!si.isConnected) { this.#log.warn(`搜索框 #${idx + 1} 已从页面移除，跳过`); continue; }
           si.focus(); this.#dom.click(si); await Utils.sleep(100);
           this.#dom.setReactVal(si, ''); await Utils.sleep(200);
-          // 手机端：合成 value+InputEvent 可能不触发页面搜索逻辑，先走真实编辑管线
-          landed = await this.#dom.typeViaCommand(si, username) && this.#typedOk(si, username);
-          if (!landed) await this.#dom.typeChars(si, username);
+          // 手机端：真实编辑管线逐字输入（一个字一个字打，不整串贴入）
+          landed = await this.#dom.typeViaCommand(si, username, slow) && this.#typedOk(si, username);
+          if (!landed) await this.#dom.typeChars(si, username, slow);
           await Utils.sleep(150);
           // 输入落框校验：没落进去立即换下一个候选，不白白等回车和结果超时
           if (!this.#typedOk(si, username)) {
@@ -504,12 +505,18 @@
             this.#dom.setReactVal(si, '');
             continue;
           }
-          await this.#pressEnter(si);
           this.#log.info(`已输入: ${username}`);
 
-          // 流程：输入名字 → 直接回车触发搜索。部分页面没有「搜索」提交按钮，
-          // 不再做按钮兜底，回车等结果即可（结果匹配与聊天对象校验在后面各环节）
-          item = await this.#waitForSearchResult(username, 6000);
+          // 逐字输入已产生完整 input 事件流，页面搜索多半随输入去抖触发：
+          // 先等结果面板自己弹出，弹不出来再回车兜底（部分页面没有「搜索」提交按钮，
+          // 结果匹配与聊天对象校验在后面各环节）
+          item = await this.#waitForSearchResult(username, slow ? 3500 : 2500);
+          if (item) {
+            this.#log.info('输入即出结果，跳过回车');
+          } else {
+            await this.#pressEnter(si);
+            item = await this.#waitForSearchResult(username, 6000);
+          }
           if (!item) this.#dom.setReactVal(si, '');
         }
 

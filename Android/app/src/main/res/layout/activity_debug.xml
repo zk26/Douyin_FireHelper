@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- 可视化调试：顶栏 + 紧凑提示胶囊 + 画面舞台（卡片贴合视口比例居中，不再撑满留白） -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/debug_root"
     android:layout_width="match_parent"
@@ -49,49 +50,78 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="2dp"
-                android:text="正在显示引擎操作的抖音页面，出问题请截图" />
+                android:text="实时显示引擎操作的抖音页面，出问题请截图" />
         </LinearLayout>
+
+        <ImageView
+            android:id="@+id/btn_debug_refresh"
+            style="@style/DfhIconButton"
+            android:contentDescription="重新挂载画面"
+            android:src="@drawable/ic_refresh"
+            android:tint="@color/dfh_text_dim" />
     </LinearLayout>
 
-    <!-- 引擎 WebView 挂载点：等比缩放居中显示 -->
-    <FrameLayout
-        android:layout_width="match_parent"
-        android:layout_height="0dp"
-        android:layout_marginTop="6dp"
-        android:layout_weight="1"
-        android:background="@drawable/bg_card"
-        android:padding="6dp">
-
-        <FrameLayout
-            android:id="@+id/debug_web_container"
-            android:layout_width="match_parent"
-            android:layout_height="match_parent" />
-    </FrameLayout>
-
-    <!-- 提示 -->
+    <!-- 提示胶囊：一行收住，给画面舞台腾出空间 -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="12dp"
-        android:layout_marginBottom="12dp"
-        android:background="@drawable/bg_card"
+        android:layout_marginTop="6dp"
+        android:background="@drawable/bg_pill_soft"
         android:gravity="center_vertical"
         android:orientation="horizontal"
-        android:padding="14dp">
+        android:paddingStart="12dp"
+        android:paddingTop="8dp"
+        android:paddingEnd="12dp"
+        android:paddingBottom="8dp">
 
         <ImageView
-            android:layout_width="18dp"
-            android:layout_height="18dp"
+            android:layout_width="16dp"
+            android:layout_height="16dp"
             android:contentDescription="@null"
             android:src="@drawable/ic_tip"
-            android:tint="@color/dfh_text_mute" />
+            android:tint="@color/dfh_primary" />
 
         <TextView
             style="@style/DfhHint"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
-            android:layout_marginStart="10dp"
+            android:layout_marginStart="8dp"
             android:layout_weight="1"
-            android:text="保持本页打开即可实时观看自动搜索与发送全过程；返回后引擎继续离屏运行。" />
+            android:text="保持本页打开即可实时观看；返回后引擎继续离屏运行。" />
     </LinearLayout>
+
+    <!-- 画面舞台：卡片按 1280×800 视口等比贴合居中，上下不再留大白边 -->
+    <FrameLayout
+        android:id="@+id/debug_stage"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_marginTop="10dp"
+        android:layout_weight="1">
+
+        <TextView
+            android:id="@+id/debug_empty"
+            style="@style/DfhHint"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="center"
+            android:drawableTop="@drawable/ic_nav_log"
+            android:drawableTint="@color/dfh_text_mute"
+            android:drawablePadding="10dp"
+            android:gravity="center"
+            android:text="引擎未运行，画面待挂载" />
+
+        <FrameLayout
+            android:id="@+id/debug_web_card"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="center"
+            android:background="@drawable/bg_card"
+            android:padding="6dp">
+
+            <FrameLayout
+                android:id="@+id/debug_web_container"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent" />
+        </FrameLayout>
+    </FrameLayout>
 </LinearLayout>

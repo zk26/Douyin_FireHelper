@@ -25,8 +25,9 @@ object Engine {
     const val DESKTOP_UA =
         "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
 
-    private const val VIEW_W = 1280
-    private const val VIEW_H = 800
+    // 引擎桌面视口尺寸（有头调试按此等比缩放显示）
+    const val VIEW_W = 1280
+    const val VIEW_H = 800
 
     private val listeners = CopyOnWriteArrayList<(String, String?) -> Unit>()
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -43,6 +44,9 @@ object Engine {
     fun removeListener(l: (String, String?) -> Unit) { listeners.remove(l) }
 
     fun isRunning(): Boolean = webView != null
+
+    /** 有头调试模式用：取出引擎 WebView 挂到调试页显示（不改变所有权，仍在 Engine 管理下） */
+    fun peek(): WebView? = webView
 
     private fun dispatch(ev: String, json: String?) {
         if (ev == "__dfhQuery") { resolveQuery(json); return }
@@ -225,6 +229,8 @@ object Engine {
     fun stop() {
         webView?.let { wv ->
             webView = null
+            // 有头调试模式下 WebView 可能还挂在 DebugActivity 上，先解挂再销毁
+            try { (wv.parent as? ViewGroup)?.removeView(wv) } catch (_: Throwable) {}
             try { wv.destroy() } catch (_: Throwable) {}
         }
     }

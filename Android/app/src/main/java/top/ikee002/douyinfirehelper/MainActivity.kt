@@ -333,6 +333,11 @@ class MainActivity : AppCompatActivity() {
         btnPause.setOnClickListener { togglePause() }
         btnTheme.setOnClickListener { cycleTheme() }
 
+        findViewById<TextView>(R.id.btn_debug).setOnClickListener {
+            if (!Engine.isRunning()) { toast("请先启动引擎"); return@setOnClickListener }
+            startActivity(Intent(this, DebugActivity::class.java))
+        }
+
         findViewById<TextView>(R.id.btn_send_now).setOnClickListener {
             if (!Engine.isRunning()) { toast("请先启动引擎"); return@setOnClickListener }
             Engine.command("start", null)

@@ -511,5 +511,14 @@
             android:drawablePadding="8dp"
             android:drawableTint="#FFFFFFFF"
             android:text="启动引擎" />
+
+        <!-- 可视化调试：实时显示引擎操作的抖音页面，用于远程定位自动化卡点 -->
+        <TextView
+            android:id="@+id/btn_debug"
+            style="@style/DfhButtonSecondary"
+            android:layout_width="match_parent"
+            android:layout_height="48dp"
+            android:layout_marginTop="12dp"
+            android:text="可视化调试" />
     </LinearLayout>
 </androidx.core.widget.NestedScrollView>

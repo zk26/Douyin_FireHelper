@@ -7,12 +7,12 @@
   },
   "android": {
     "version": "5.4.26",
-    "url": "https://github.com/zk26/Douyin_FireHelper/releases",
-    "sha256": "338cb97a7879a17e11d419ec8c74d285b3f136172eb64876d9b788deda0465d1"
+    "url": "https://github.com/zk26/Douyin_FireHelper/releases/download/v5.4.26/DouyinFireHelper.apk",
+    "sha256": "338237f2fb82503d8020539339b108f8c40c7291b86ea0953cf50e3257f0f40a"
   },
   "windows": {
     "version": "5.4.15",
-    "url": "https://github.com/zk26/Douyin_FireHelper/releases",
+    "url": "https://github.com/zk26/Douyin_FireHelper/releases/download/v5.4.15/DouyinFireHelper.exe",
     "sha256": "93891d7836c937a99ee6abc3b534bda244718d2eb54bf86642824ce9f8b39787"
   }
 }

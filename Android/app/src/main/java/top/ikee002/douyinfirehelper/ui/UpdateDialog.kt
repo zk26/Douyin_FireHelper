@@ -112,16 +112,16 @@ fun UpdateDialog(
                     )
                 }
             } else {
+                // 两个按钮等宽撑满：此前「立即更新」包在 Box 里没有撑宽，
+                // 按钮退化成包住文字的小胶囊（文字几乎顶到边缘），这里改为等分满宽
                 Row(
                     Modifier
                         .fillMaxWidth()
                         .padding(top = 18.dp),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    SecondaryButton("稍后", onLater, modifier = Modifier.weight(1f).height(44.dp))
-                    Box(Modifier.weight(1.5f)) {
-                        PrimaryButton("立即更新", onNow, modifier = Modifier.height(44.dp))
-                    }
+                    SecondaryButton("稍后", onLater, modifier = Modifier.weight(1f))
+                    PrimaryButton("立即更新", onNow, modifier = Modifier.weight(1f))
                 }
             }
         }

@@ -142,10 +142,15 @@ class AppVm : ViewModel() {
         Updater.cleanupStaleApk(ctx)
         _friends.value = FriendStore.load(ctx)
         migrateLegacyTemplates(ctx)
+        // 目标好友必须从本地存储回填：以前只在引擎快照里取，引擎没跑/还没就绪时
+        // 勾选状态全空，用户以为「选择不持久」，其实是从没读过已保存的名单
+        val savedTargets = ConfigStore.getTargets(ctx)
+            .split('\n').map { it.trim() }.filter { it.isNotEmpty() }
         updateState {
             it.copy(
                 theme = ConfigStore.getTheme(ctx),
                 cookieSaved = ConfigStore.getCookie(ctx).isNotBlank(),
+                targets = savedTargets,
                 sendTime = ConfigStore.getSendTime(ctx),
                 msgCustom = ConfigStore.getMsgCustom(ctx),
                 msgReignite = ConfigStore.getMsgReignite(ctx),
@@ -371,9 +376,13 @@ class AppVm : ViewModel() {
             FriendStore.save(ctx, friends)
             log("SUCCESS", "已获取 ${arr.length()} 位会话好友，累计 ${friends.size} 位")
             mainHandler.post {
-                // 移除已不在列表中的旧选择，保持发送顺序与好友列表一致
+                // 保留已勾选：会话列表只扫得到可见的若干条，不能因为这次没扫到
+                // 就把用户之前选的人静默丢掉（表现为「选择不持久」）；
+                // 顺序 = 好友列表顺序优先，其余保留在后面
                 val names = friends.map { it.name }.toSet()
-                val keep = _state.value.targets.filter { names.contains(it) }
+                val cur = _state.value.targets
+                val keep = friends.map { it.name }.filter { cur.contains(it) } +
+                    cur.filter { !names.contains(it) }
                 ConfigStore.saveTargets(ctx, keep.joinToString("\n"))
                 _friends.value = friends
                 updateState { it.copy(targets = keep) }

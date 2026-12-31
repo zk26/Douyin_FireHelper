@@ -458,6 +458,13 @@
     constructor(app) { this.#app = app; this.#dom = app.dom; this.#log = app.logger; }
 
     async search(username) {
+      // 硬超时兜底：任何一步卡死（浮层拦住搜索框、输入不响应、请求不返回）都不能把
+      // 引擎永久挂在 SearchingUser 上——超时按失败上报，交给上层重试/跳过换下一个好友
+      const guard = new Promise(resolve => setTimeout(() => resolve({ ok: false, error: '搜索超时' }), 75000));
+      return Promise.race([this.#searchWithRetry(username), guard]);
+    }
+
+    async #searchWithRetry(username) {
       for (let attempt = 0; attempt < 2; attempt++) {
         const r = await this.#doSearch(username, attempt);
         if (r.ok || r.permanent || attempt === 1) return r;
@@ -471,6 +478,52 @@
       return { ok: false, error: '未找到聊天按钮' };
     }
 
+    /** 聊天窗口是否还开着（编辑器可见即视为开着） */
+    #chatOpen() {
+      const ed = this.#dom.$('[data-slate-editor="true"][contenteditable="true"]') ||
+                 this.#dom.$('[contenteditable="true"]');
+      return !!(ed && this.#isVisible(ed));
+    }
+
+    /** 回到会话列表：进入聊天后搜索框会被聊天页盖住甚至卸载，
+     *  不先退出就一直找不到搜索入口（表现就是「卡在搜索界面、打不了字、按不了回车」） */
+    async #backToList() {
+      if (!this.#chatOpen()) return false;
+      this.#log.warn('当前仍停在聊天窗口，先退回会话列表');
+      for (let i = 0; i < 3; i++) {
+        try {
+          document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', keyCode: 27, which: 27, bubbles: true, cancelable: true }));
+        } catch (_) { /* ignore */ }
+        await Utils.sleep(300);
+        if (!this.#chatOpen()) return true;
+        const back = this.#dom.$$('[class*="back" i], [aria-label*="返回"], [class*="Back"]')
+          .find(el => this.#isVisible(el) && !this.#ownUi(el) && !el.closest('[contenteditable="true"]'));
+        if (back) { this.#dom.clickReal(back); await Utils.sleep(400); }
+        if (!this.#chatOpen()) return true;
+      }
+      return !this.#chatOpen();
+    }
+
+    /** 每轮搜索前清理：关掉上一轮残留的搜索浮层/弹层，避免遮罩挡住搜索框 */
+    async #preparePage() {
+      try {
+        document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', keyCode: 27, which: 27, bubbles: true, cancelable: true }));
+      } catch (_) { /* ignore */ }
+      await Utils.sleep(120);
+    }
+
+    /** 点击搜索框后页面会弹全屏搜索浮层并重建输入节点，继续用旧引用必然「落框失败」，
+     *  这里返回当前真正可见、正在接收输入的那个输入框 */
+    #resolveLiveInput(prev) {
+      const act = document.activeElement;
+      if (act && (act.tagName === 'INPUT' || act.isContentEditable) && this.#isVisible(act) && !this.#ownUi(act)) return act;
+      const list = this.#dom.$$('input[type="text"], input:not([type])')
+        .filter(el => this.#isVisible(el) && !this.#ownUi(el));
+      return list.find(el => el === prev) ||
+        list.find(el => String(el.placeholder || '').includes('搜索')) ||
+        list[0] || prev;
+    }
+
     /** P0: 是否引擎自己的悬浮面板（#dfh-panel 与抖音页面同文档）——
      *  面板日志文本包含用户名和「发消息」等字样，不排除会被搜索兜底当成结果行点击，
      *  这是「聊天窗口未就绪，点了『12:26:04聊天窗口未就绪…』类名 dfh-log」的根源 */
@@ -481,12 +534,20 @@
     async #doSearch(username, attempt) {
       this.#log.info(`搜索用户: ${username}`);
       try {
-        const inputs = await this.#findSearchInputs();
-        if (!inputs.length) return { ok: false, error: '未找到搜索框' };
+        await this.#preparePage();
+        let inputs = await this.#findSearchInputs();
+        if (!inputs.length) {
+          // 上一位好友的聊天窗口还停着 → 搜索框被盖住/卸载，先退回列表再找
+          if (await this.#backToList()) inputs = await this.#findSearchInputs();
+        }
+        if (!inputs.length) {
+          this.#log.warn('页面上找不到可用的搜索框（会话列表可能被聊天页覆盖）');
+          return { ok: false, error: '未找到搜索框', warmup: attempt === 0 };
+        }
 
         // 逐个候选框尝试：某个框输入落不进去（死的/聊天记录搜索框）或出不了结果就换下一个
         // 每个候选框内最多 2 轮：常规逐字输入 → 放慢逐字重输（给页面搜索更久反应时间）
-        let item = null, si = inputs[0];
+        let item = null, si = inputs[0], landed = false;
         for (let idx = 0; idx < inputs.length && !item; idx++) {
           si = inputs[idx];
           if (idx > 0) this.#log.warn(`搜索框 #${idx} 无结果，换候选框 #${idx + 1} 重试`);
@@ -494,10 +555,12 @@
           if (!si.isConnected) { this.#log.warn(`搜索框 #${idx + 1} 已从页面移除，跳过`); continue; }
           for (let round = 0; round < 2 && !item; round++) {
             const slow = round === 1 || attempt === 1;
-            si.focus(); this.#dom.click(si); await Utils.sleep(100);
+            si.focus(); this.#dom.click(si); await Utils.sleep(150);
+            // 点搜索框可能弹出全屏搜索浮层并重建输入节点，重新解析当前真正可见的输入框
+            si = this.#resolveLiveInput(si);
             this.#dom.setReactVal(si, ''); await Utils.sleep(200);
             // 手机端：真实编辑管线逐字输入（一个字一个字打，不整串贴入）
-            const landed = await this.#dom.typeViaCommand(si, username, slow) && this.#typedOk(si, username);
+            landed = await this.#dom.typeViaCommand(si, username, slow) && this.#typedOk(si, username);
             if (!landed) await this.#dom.typeChars(si, username, slow);
             await Utils.sleep(150);
             // 输入落框校验：没落进去立即换下一个候选，不白白等回车和结果超时
@@ -1036,6 +1099,12 @@
     constructor(app) { this.#app = app; this.#dom = app.dom; this.#log = app.logger; }
 
     async send(username) {
+      // 硬超时：发送链路任何一步不回都要能返回，避免引擎卡死在 SendMessage
+      const guard = new Promise(resolve => setTimeout(() => resolve({ ok: false, error: '发送超时' }), 120000));
+      return Promise.race([this.#send(username), guard]);
+    }
+
+    async #send(username) {
       this.#log.info(`发送: ${username}`);
       this.#app.ui.setUserStatus(`发送中: ${username}`, null);
 
@@ -1467,7 +1536,7 @@
 .dfh-crow:hover{background:var(--dfh-hover)}
 .dfh-crow label{display:flex;align-items:center;gap:10px;cursor:pointer;width:100%;color:var(--dfh-t1);font-size:12px;font-weight:400}
 .dfh-crow input[type="checkbox"]{width:16px;height:16px;accent-color:var(--dfh-ac);cursor:pointer;flex-shrink:0}
-#dfh-reopen{position:fixed;top:20px;right:20px;width:42px;height:42px;background:var(--dfh-bg);backdrop-filter:var(--dfh-glass);-webkit-backdrop-filter:var(--dfh-glass);border:0.5px solid var(--dfh-bd);border-radius:50%;color:var(--dfh-t1);display:none;justify-content:center;align-items:center;cursor:pointer;z-index:9998;font-size:18px;box-shadow:var(--dfh-shadow);transition:all 0.2s}
+#dfh-reopen{position:fixed;bottom:96px;right:14px;width:34px;height:34px;opacity:0.85;background:var(--dfh-bg);backdrop-filter:var(--dfh-glass);-webkit-backdrop-filter:var(--dfh-glass);border:0.5px solid var(--dfh-bd);border-radius:50%;color:var(--dfh-t1);display:none;justify-content:center;align-items:center;cursor:pointer;z-index:9998;font-size:14px;box-shadow:var(--dfh-shadow);transition:all 0.2s}
 #dfh-reopen:hover{transform:scale(1.1)}
 .dfh-ld{font-size:10px;color:#ff9f0a;padding:2px 8px;background:rgba(255,159,10,0.12);border-radius:10px;animation:dfh-p 1.5s infinite}
 @keyframes dfh-p{0%,100%{opacity:1}50%{opacity:0.4}}

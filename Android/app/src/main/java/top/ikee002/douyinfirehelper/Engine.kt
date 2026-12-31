@@ -48,8 +48,25 @@ object Engine {
     /** 有头调试模式用：取出引擎 WebView 挂到调试页显示（不改变所有权，仍在 Engine 管理下） */
     fun peek(): WebView? = webView
 
+    /** 调试页用：引擎日志环形缓存（最多 200 条），页面上实时滚动显示 */
+    private val recentLogs = java.util.Collections.synchronizedList(ArrayList<String>())
+
+    fun recentLogs(): List<String> = synchronized(recentLogs) { ArrayList(recentLogs) }
+
+    private fun recordLog(json: String?) {
+        try {
+            val o = json?.let { org.json.JSONObject(it) } ?: return
+            val msg = o.optString("msg")
+            if (msg.isBlank()) return
+            val t = o.optString("time")
+            recentLogs.add(if (t.isNotBlank()) "$t  $msg" else msg)
+            while (recentLogs.size > 200) recentLogs.removeAt(0)
+        } catch (_: Throwable) { /* 日志记录失败不影响引擎 */ }
+    }
+
     private fun dispatch(ev: String, json: String?) {
         if (ev == "__dfhQuery") { resolveQuery(json); return }
+        if (ev == "log") recordLog(json)
         if (ev == "ready") lastReadyAt = System.currentTimeMillis()
         for (l in listeners) {
             try { l(ev, json) } catch (_: Throwable) {}

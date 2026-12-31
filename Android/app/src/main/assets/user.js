@@ -484,21 +484,11 @@
     }
 
     async #searchWithRetry(username) {
-      // 0. 会话列表直查：左侧列表里能直接看到的好友不必依赖搜索面板——
-      // 点行即进聊天，绕开「输入落框但结果面板不弹」整类卡死问题
+      // 定位策略（按产品决策）：不再走搜索输入——直接在左侧会话列表里
+      // 滚动匹配昵称，命中即点击进入聊天；翻到底都没有就报失败。
       if (await this.#tryConversationList(username)) return { ok: true };
-      this.#log.info('会话列表（含滚动）未命中，转搜索输入');
-      for (let attempt = 0; attempt < 2; attempt++) {
-        const r = await this.#doSearch(username, attempt);
-        if (r.ok || r.permanent || attempt === 1) return r;
-        if (r.warmup) {
-          this.#log.info('首次搜索未找到入口，预热后重试');
-          await Utils.sleep(800);
-          continue;
-        }
-        return r;
-      }
-      return { ok: false, error: '未找到聊天按钮' };
+      this.#log.warn(`会话列表（已翻到底）未找到 ${username}`);
+      return { ok: false, error: `会话列表未找到 ${username}` };
     }
 
     /** 聊天窗口是否还开着（编辑器可见即视为开着） */

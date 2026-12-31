@@ -48,7 +48,7 @@ fun LogOverlay(
             .fillMaxSize()
             .background(
                 if (dark) Brush.verticalGradient(listOf(Color(0xFF171211), Color(0xFF0F0D0B)))
-                else Brush.verticalGradient(listOf(Color(0xFFF3ECE2), Color(0xFFF9F4EE)))
+                else Brush.verticalGradient(listOf(Color(0xFFF4F0FB), Color(0xFFFBF9FF)))
             ),
     ) {
         Column(

@@ -20,49 +20,49 @@ import androidx.compose.ui.unit.sp
  * - 半径体系：面板 24 / 数据格 18 / 按钮 20 / 胶囊 999
  */
 
-// ---------- 品牌色 ----------
-val Flame = Color(0xFFFF7A3D)
-val Ember = Color(0xFFF0502A)
-val Amber = Color(0xFFFFB020)
+// ---------- 品牌色（与 logo 同源：紫罗兰 → 玫粉） ----------
+val Flame = Color(0xFFEC4899)
+val Ember = Color(0xFF8B5CF6)
+val Amber = Color(0xFFC4B5FD)
 val Ok = Color(0xFF22C55E)
 val Warn = Color(0xFFF59E0B)
 val Danger = Color(0xFFEF4444)
-val Neutral = Color(0xFF9C8F83)
+val Neutral = Color(0xFF8F8AA3)
 
 // ---------- 描边（LoginActivity / DebugActivity 等独立页面使用） ----------
 val CardStroke = Color(0x14000000)
 val CardStrokeDark = Color(0x24FFFFFF)
 
-// ---------- 亮色（暖纸） ----------
+// ---------- 亮色（淡紫纸） ----------
 private val LightScheme = lightColorScheme(
     primary = Ember,
     onPrimary = Color.White,
-    secondary = Amber,
-    onSecondary = Color(0xFF3A2A10),
-    background = Color(0xFFF3ECE2),
-    onBackground = Color(0xFF231C16),
+    secondary = Flame,
+    onSecondary = Color.White,
+    background = Color(0xFFFAF8FF),
+    onBackground = Color(0xFF211B33),
     surface = Color(0xFFFFFFFF),
-    onSurface = Color(0xFF231C16),
-    surfaceVariant = Color(0xFFEFE5D9),
-    onSurfaceVariant = Color(0xFF8C7F72),
-    outline = Color(0xFFE4DBD1),
+    onSurface = Color(0xFF211B33),
+    surfaceVariant = Color(0xFFF1EDF8),
+    onSurfaceVariant = Color(0xFF6E6A85),
+    outline = Color(0xFFE9E3F3),
     error = Danger,
 )
 
-// ---------- 暗色（暖炭） ----------
+// ---------- 暗色（紫夜） ----------
 private val DarkScheme = darkColorScheme(
-    primary = Color(0xFFFF8752),
-    onPrimary = Color(0xFF2A130A),
-    secondary = Amber,
-    onSecondary = Color(0xFF2A1F0A),
-    background = Color(0xFF131010),
-    onBackground = Color(0xFFF4EDE6),
-    surface = Color(0xFF211A17),
-    onSurface = Color(0xFFF4EDE6),
-    surfaceVariant = Color(0xFF2D2420),
-    onSurfaceVariant = Color(0xFFA6988B),
-    outline = Color(0xFF3A302B),
-    error = Color(0xFFFF6B5E),
+    primary = Color(0xFFB49CFF),
+    onPrimary = Color(0xFF170E38),
+    secondary = Color(0xFFF97FB8),
+    onSecondary = Color(0xFF0B0B18),
+    background = Color(0xFF0F0C1C),
+    onBackground = Color(0xFFF0EFFB),
+    surface = Color(0xFF191532),
+    onSurface = Color(0xFFF0EFFB),
+    surfaceVariant = Color(0xFF241F3D),
+    onSurfaceVariant = Color(0xFFA5A1BE),
+    outline = Color(0xFF322B50),
+    error = Color(0xFFFF5B55),
 )
 
 val DfhTypography = Typography(

@@ -1,7 +1,9 @@
 package top.ikee002.douyinfirehelper.ui
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
@@ -15,6 +17,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
@@ -32,17 +35,21 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import top.ikee002.douyinfirehelper.FriendStore
 import top.ikee002.douyinfirehelper.R
 
 /** 续火页（主控）：整页只讲「今天的火」——进度环 / 引擎状态 / 数据 / 操作 / 引导 */
 @Composable
 fun HomeScreen(
     s: AppVm.State,
+    friends: List<FriendStore.Friend>,
     onSendNow: () -> Unit,
     onTogglePause: () -> Unit,
     onResetDay: () -> Unit,
@@ -73,8 +80,8 @@ fun HomeScreen(
             Guide(s, onGoFriends)
             Spacer(Modifier.height(8.dp))
         }
-        if (showTargets) DetailDialog("目标好友", s.targets, Flame) { showTargets = false }
-        if (showFailed) DetailDialog("发送失败", s.failedList, Danger) { showFailed = false }
+        if (showTargets) DetailDialog("目标好友", s.targets, Flame, friends) { showTargets = false }
+        if (showFailed) DetailDialog("发送失败", s.failedList, Danger, friends) { showFailed = false }
     }
 }
 
@@ -82,7 +89,7 @@ fun HomeScreen(
 @Composable
 private fun ProgressRing(s: AppVm.State) {
     val dark = LocalDarkTheme.current
-    val track = if (dark) Color(0xFF2D2420) else Color(0xFFEFE5D9)
+    val track = if (dark) Color(0xFF2A2440) else Color(0xFFECE7F6)
     Box(contentAlignment = Alignment.Center, modifier = Modifier.size(232.dp)) {
         Canvas(Modifier.size(232.dp)) {
             val stroke = 18.dp.toPx()
@@ -199,9 +206,9 @@ private fun StatRow(s: AppVm.State, onShowTargets: () -> Unit, onShowFailed: () 
     }
 }
 
-/** 详情弹窗：名单列表（空名单给占位说明） */
+/** 详情弹窗：头像小卡片网格（3 列），失败名单用强调色描边 */
 @Composable
-private fun DetailDialog(title: String, items: List<String>, accent: Color, onClose: () -> Unit) {
+private fun DetailDialog(title: String, items: List<String>, accent: Color, friends: List<FriendStore.Friend>, onClose: () -> Unit) {
     Box(
         Modifier
             .fillMaxSize()
@@ -216,7 +223,10 @@ private fun DetailDialog(title: String, items: List<String>, accent: Color, onCl
                 .fillMaxWidth()
                 .bounceClick(enabled = false) {},
         ) {
-            Text(title, fontSize = 16.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(title, fontSize = 16.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.weight(1f))
+                Text("${items.size} 人", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = accent)
+            }
             if (items.isEmpty()) {
                 Text(
                     "暂无记录",
@@ -227,25 +237,44 @@ private fun DetailDialog(title: String, items: List<String>, accent: Color, onCl
             } else {
                 Column(
                     Modifier
-                        .padding(top = 12.dp)
-                        .height(280.dp)
+                        .padding(top = 14.dp)
+                        .height(320.dp)
                         .verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    items.forEachIndexed { i, name ->
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                "${i + 1}.  ",
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                            Text(
-                                name,
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = if (title == "发送失败") accent else MaterialTheme.colorScheme.onSurface,
-                            )
+                    items.chunked(3).forEach { rowItems ->
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            rowItems.forEach { name ->
+                                val f = friends.firstOrNull { it.name == name }
+                                val bitmap = Avatars.bitmap(f?.avatar ?: "", name)
+                                Column(
+                                    Modifier
+                                        .weight(1f)
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .background(if (title == "发送失败") accent.copy(alpha = 0.10f) else MaterialTheme.colorScheme.surfaceVariant)
+                                        .border(1.dp, if (title == "发送失败") accent.copy(alpha = 0.45f) else Color.Transparent, RoundedCornerShape(14.dp))
+                                        .padding(vertical = 10.dp, horizontal = 4.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                ) {
+                                    Image(
+                                        bitmap.asImageBitmap(),
+                                        contentDescription = name,
+                                        modifier = Modifier
+                                            .size(44.dp)
+                                            .clip(CircleShape),
+                                    )
+                                    Text(
+                                        name,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (title == "发送失败") accent else MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.padding(top = 6.dp),
+                                    )
+                                }
+                            }
+                            repeat(3 - rowItems.size) { Spacer(Modifier.weight(1f)) }
                         }
                     }
                 }

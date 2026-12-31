@@ -43,6 +43,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
@@ -76,8 +77,8 @@ fun AppRoot(vm: AppVm, version: String, onOpenLogin: () -> Unit) {
         Modifier
             .fillMaxSize()
             .background(
-                if (dark) Brush.verticalGradient(listOf(Color(0xFF171211), Color(0xFF0F0D0B)))
-                else Brush.verticalGradient(listOf(Color(0xFFF3ECE2), Color(0xFFF9F4EE)))
+                if (dark) Brush.verticalGradient(listOf(Color(0xFF141021), Color(0xFF0D0A18)))
+                else Brush.verticalGradient(listOf(Color(0xFFF4F0FB), Color(0xFFFBF9FF)))
             ),
     ) {
         Column(
@@ -104,6 +105,7 @@ fun AppRoot(vm: AppVm, version: String, onOpenLogin: () -> Unit) {
                     when (tab) {
                         0 -> HomeScreen(
                             s,
+                            friends = friends,
                             onSendNow = { vm.sendNow(ctx) },
                             onTogglePause = { vm.togglePause(ctx) },
                             onResetDay = { vm.resetDay(ctx) },
@@ -231,14 +233,20 @@ private fun BottomBar(selected: Int, onSelect: (Int) -> Unit, modifier: Modifier
                         .offset(x = indicatorX)
                         .width(itemWidth)
                         .fillMaxHeight()
-                        .padding(horizontal = 10.dp, vertical = 5.dp)
+                        .padding(horizontal = 11.dp, vertical = 5.dp)
+                        .shadow(
+                            10.dp,
+                            RoundedCornerShape(18.dp),
+                            spotColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.45f),
+                            ambientColor = Color.Transparent,
+                        )
                         .clip(RoundedCornerShape(18.dp))
-                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)),
+                        .background(Brush.horizontalGradient(listOf(Ember, Flame))),
                 )
                 Row(Modifier.fillMaxSize()) {
                     items.forEach { (icon, label, idx) ->
                         val active = selected == idx
-                        val tint = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                        val tint = if (active) Color.White else MaterialTheme.colorScheme.onSurfaceVariant
                         Box(
                             Modifier
                                 .weight(1f)

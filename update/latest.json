@@ -1,18 +1,18 @@
 ﻿{
     "version":  "5.4.19",
-    "changelog":  "- 主页数据卡等高固定，点击「目标好友/失败」弹窗查看详情\n- 引擎横幅实时显示当前正在发送的好友\n- 发送/失败计数改为事件即时更新（进度环实时跳动）\n- 底部导航选中态改为柔和色块，整体更精致\n- 按钮按压反馈加强（主按钮回缩至 0.72）\n- 会话列表直查升级为滚动搜索，翻遍会话记录找好友",
+    "changelog":  "- 主题色与 logo 同源：紫罗兰 → 玫粉渐变全应用换装\n- 发送不再使用搜索：直接翻左侧会话列表匹配好友点入聊天\n- 目标好友 / 失败详情弹窗改为头像小卡片\n- 底部导航重制：渐变胶囊 + 投影\n- 主页进度环、背景底色同步新主题",
     "userscript":  {
                        "meta":  "https://gitee.com/ikee002/Douyin_FireHelper/raw/main/update/DouyinFireHelper.meta.js",
                        "install":  "https://gitee.com/ikee002/Douyin_FireHelper/raw/main/DouyinFireHelper.user.js"
                    },
     "android":  {
-                    "version":  "5.6.6",
-                    "url":  "https://github.com/zk26/Douyin_FireHelper/releases/download/v5.6.6/DouyinFireHelper.apk",
-                    "sha256":  "2f33d1991967249306152b96149f58c5f2b2794811dc713166fbaa8a27ca73c0"
+                    "version":  "5.6.7",
+                    "url":  "https://github.com/zk26/Douyin_FireHelper/releases/download/v5.6.7/DouyinFireHelper.apk",
+                    "sha256":  "f87cc04f185a238202626d2418d65a9a21de647918e0abbbadc1ada991d99995"
                 },
     "windows":  {
                     "version":  "5.4.19",
                     "url":  "https://github.com/zk26/Douyin_FireHelper/releases",
-                    "sha256":  "e629e2a4de2532339e786a55cc3217987cea1a20157aa2bdcad0e279fc43461d"
+                    "sha256":  ""
                 }
 }

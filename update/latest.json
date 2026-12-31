@@ -11,8 +11,8 @@
     "sha256": "e100034ae20773c94112ae668cbdae3d921c8fdf6899100bb1f6a354323456db"
   },
   "windows": {
-    "version": "5.4.15",
-    "url": "https://github.com/zk26/Douyin_FireHelper/releases/download/v5.4.15/DouyinFireHelper.exe",
-    "sha256": "93891d7836c937a99ee6abc3b534bda244718d2eb54bf86642824ce9f8b39787"
+    "version": "5.4.16",
+    "url": "https://github.com/zk26/Douyin_FireHelper/releases/download/v5.6.0/DouyinFireHelper.exe",
+    "sha256": "c5d63fd92eadc86660c6a5eaf7465b6bbedc2a9563a73f78759c08f86ca64132"
   }
 }

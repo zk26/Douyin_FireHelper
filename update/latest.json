@@ -1,18 +1,18 @@
 {
-  "version": "5.4.17",
-  "changelog": "- **修复「一直给同一个人重复发送」**：发送确认有两处误判叠加——输入框读的是被 React 换下来的旧节点（旧节点仍留着文本），消息校验用 `[class*=\"message\"]` 取最近几条（抖音类名不含该词，取到的是无关节点）。结果是消息明明发出去了还判失败，重试后同一条发了好几遍。现在输入框按几何位置取「页面最下方那个可见输入框」，消息改为在聊天面板内按文本命中定位气泡\n- **修复从不自动发送（永远停在等待中/暂停）**：调度器启动时把当天已过的发送时间点全判为已过，只能等第二天；默认发送时间又是 00:01，等于永不触发。现在改为补发模式，打开应用后首轮检查即开跑；同时宿主每次引擎就绪都强制打开「定时发送」开关（该开关此前一旦关掉会持久化保存）\n- **点击反馈加强**：按下回缩由 0.93 加深到 0.86，弹簧改为更快更弹（按下瞬间缩进、松手过冲回弹）；列表行、设置行、导航项同步加深",
+  "version": "5.4.18",
+  "changelog": "- **修复「不能发送空白消息」+ 双引擎并行**：抖音 SPA 多次触发页面加载完成导致重复注入，出现两套调度器并行发送（搜索和发送互相穿插、回车被聊天页吃掉）。现在单实例守卫，重复注入不再新建实例\n- **回车兜底安全化**：聊天窗口开着时跳过搜索回车兜底（避免合成回车被页面全局按键处理器当成发送消息）；第 2 轮重输前先退回会话列表\n- **修复「耗尽重试」秒跳过**：重试计数不再跨会话遗留，应用启动即清零重开\n- **更新源整改**：CDN（jsdelivr 系列）缓存经常滞后发旧数据，全部移除；改为 GitHub 直连 + gh-proxy 镜像 + Gitee 保底（8 秒超时）\n- **更新对话框新增「去 GitHub 下载」**：应用内下载走不动时一键打开 GitHub Release 页手动下载",
   "userscript": {
-    "meta": "https://gcore.jsdelivr.net/gh/zk26/Douyin_FireHelper@main/update/DouyinFireHelper.meta.js",
-    "install": "https://gcore.jsdelivr.net/gh/zk26/Douyin_FireHelper@main/DouyinFireHelper.user.js"
+    "meta": "https://gitee.com/ikee002/Douyin_FireHelper/raw/main/update/DouyinFireHelper.meta.js",
+    "install": "https://gitee.com/ikee002/Douyin_FireHelper/raw/main/DouyinFireHelper.user.js"
   },
   "android": {
-    "version": "5.6.3",
-    "url": "https://github.com/zk26/Douyin_FireHelper/releases/download/v5.6.3/DouyinFireHelper.apk",
-    "sha256": "3f7e96ec93f7e82227e3caed1962b4570a8465ee91e4d6bd53a30d0cb77639d8"
+    "version": "5.6.4",
+    "url": "https://github.com/zk26/Douyin_FireHelper/releases/download/v5.6.4/DouyinFireHelper.apk",
+    "sha256": "1a22e8a08e7110df8ecb2f156cd74948080f6d7a12a5aae5ef9a7abe80c56144"
   },
   "windows": {
-    "version": "5.4.17",
-    "url": "https://github.com/zk26/Douyin_FireHelper/releases/download/v5.4.17/DouyinFireHelper.exe",
-    "sha256": "fbc31c105865e1347a9fa28188c54a704ce6a328d05735d2bb2008955c22e330"
+    "version": "5.4.18",
+    "url": "https://github.com/zk26/Douyin_FireHelper/releases/download/v5.4.18/DouyinFireHelper.exe",
+    "sha256": "a62277ea77d8599bd2b7e1cd285bb795597d617bb0b61510e8901f39a1cd67fc"
   }
 }

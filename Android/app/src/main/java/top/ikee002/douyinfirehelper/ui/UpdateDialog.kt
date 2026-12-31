@@ -39,6 +39,7 @@ fun UpdateDialog(
     s: AppVm.State,
     onLater: () -> Unit,
     onNow: () -> Unit,
+    onGithub: () -> Unit,
 ) {
     Box(
         Modifier
@@ -123,6 +124,17 @@ fun UpdateDialog(
                     SecondaryButton("稍后", onLater, modifier = Modifier.weight(1f))
                     PrimaryButton("立即更新", onNow, modifier = Modifier.weight(1f))
                 }
+                // 应用内下载走不动时（代理/网络不稳），提供 GitHub Release 页直下兜底
+                Text(
+                    "下载不动？去 GitHub 下载",
+                    fontSize = 12.sp,
+                    color = MaterialTheme.colorScheme.primary,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier
+                        .padding(top = 10.dp)
+                        .bounceClick { onGithub() }
+                        .align(Alignment.CenterHorizontally),
+                )
             }
         }
     }

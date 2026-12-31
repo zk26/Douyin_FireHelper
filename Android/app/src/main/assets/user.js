@@ -573,6 +573,9 @@
           // 已被页面卸载的游离节点（残留面板关闭时会被卸载）直接跳过
           if (!si.isConnected) { this.#log.warn(`搜索框 #${idx + 1} 已从页面移除，跳过`); continue; }
           for (let round = 0; round < 2 && !item; round++) {
+            // 第 2 轮前若聊天窗还开着，先退回会话列表再放慢重输——
+            // 否则回车兜底会被聊天页的全局按键处理器吃掉（弹「不能发送空白消息」）
+            if (round > 0 && this.#chatOpen()) await this.#backToList();
             const slow = round === 1 || attempt === 1;
             si.focus(); this.#dom.click(si); await Utils.sleep(150);
             // 点搜索框可能弹出全屏搜索浮层并重建输入节点，重新解析当前真正可见的输入框
@@ -680,7 +683,11 @@
         }
         this.#log.success(`已进入 ${username} 的聊天`);
         return { ok: true };
-      } catch (e) { this.#log.error(`搜索失败: ${e.message}`); return { ok: false, error: e.message }; }
+      } catch (e) {
+        const at = String(e.stack || '').split('\n')[1] || '';
+        this.#log.error(`搜索失败: ${e.message}${at ? ' @ ' + at.trim().slice(0, 140) : ''}`);
+        return { ok: false, error: e.message };
+      }
     }
 
     /** P1: 检测搜索结果是否显示"未找到用户" */
@@ -771,6 +778,14 @@
 
     /** 触发真实 Enter：页面事件 + 宿主键盘事件双保险 */
     async #pressEnter(el) {
+      // P0: 聊天窗口还开着时，合成 Enter 会冒泡到页面的全局按键处理器，
+      // 被当成「发送聊天消息」→ 编辑器是空的 → 弹「不能发送空白消息」，
+      // 搜索照样不触发（用户实测）。此时跳过回车兜底，靠逐字输入的 input
+      // 事件流触发去抖搜索
+      if (this.#chatOpen()) {
+        this.#log.warn('聊天窗口仍开着，跳过搜索回车兜底（避免被当作发送消息）');
+        return;
+      }
       try { el.focus(); } catch (_) {}
       ['keydown', 'keypress', 'keyup'].forEach(t => this.#dom.keyEvent(el, t, 'Enter'));
       // 部分搜索框依赖 WebKit 的 search 事件触发查询
@@ -1887,9 +1902,15 @@
     get autoSendEnabled() { return this.#autoSendEnabled; }
 
     init() {
+      // 幂等守卫：同一文档多次注入只初始化一次
+      if (this.__inited) return;
+      this.__inited = true;
       this.#blockExternalLinks();
       this.#events(); this.#interceptAPI(); this.ui.create(); this.#menu();
       if (this.stats.date !== Utils.today()) this.resetDay();
+      // 重试计数是「本次会话」的概念：上次会话遗留的失败计数（可能是昨天的）
+      // 会让用户一上来就「耗尽重试」直接跳过；应用重启即新一轮，清零重开
+      this.retry.reset();
       this.ui.setPauseBtn(this.#paused);
       this.ui.setAutoSendBtn(this.#autoSendEnabled);
       this.ui.setFireDays(this.config.data.fireDays);
@@ -2098,8 +2119,8 @@
     async #next() {
       if (this.#paused || this.#running) return;
       this.#running = true;
+      const u = this.getNext();
       try {
-        const u = this.getNext();
         if (!u) { this.logger.info('无待发送用户'); this.fsm.forceIdle(); this.#checkDone(); return; }
         this.ui.setUserStatus(`搜索: ${u}`, null);
         this.ui.setRetry(`${this.retry.cnt(u)}/${this.config.data.maxRetryCount}`);
@@ -2117,6 +2138,11 @@
           this.fsm.forceIdle();
           if (this.getNext()) { if (this.fsm.can('SearchingUser')) this.fsm.go('SearchingUser'); setTimeout(() => this.#next(), 50); } else this.#checkDone();
         } else { this.bus.emit('message:failed', { username: u, error: s.error || '发送失败' }); }
+      } catch (e) {
+        // 搜索/发送抛异常不能变成 unhandled rejection 卡死整个队列：
+        // 如实报失败，让上层按重试逻辑继续
+        this.logger.error(`处理 ${u || '?'} 异常: ${e.message}`);
+        this.bus.emit('message:failed', { username: u || '?', error: e.message || '内部异常' });
       } finally {
         this.#running = false;
       }
@@ -2517,9 +2543,10 @@
   })();
 
   // ============================================================
-  // 启动
+  // 启动（单实例守卫：抖音 SPA 会多次触发 onPageFinished → 多次注入，
+  // 不守卫会出现两套调度器并行发送——搜索和发送互相穿插、回车被聊天页吃掉）
   // ============================================================
-  const app = new App();
+  const app = window.__DFH_APP || new App();
   window.__DFH_APP = app;
   const boot = () => {
     if (!document.body) { setTimeout(boot, 100); return; }

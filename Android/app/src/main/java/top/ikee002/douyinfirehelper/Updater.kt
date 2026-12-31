@@ -32,6 +32,8 @@ object Updater {
     private const val TIMEOUT_MS = 2500
     /** GitHub raw 需要过代理/跨境链路，超时放宽一档 */
     private const val GH_TIMEOUT_MS = 4000
+    /** Gitee 保底源：国内直连慢，超时给足 */
+    private const val GITEE_TIMEOUT_MS = 8000
     private const val PREFS = "dfh_prefs"
     private const val KEY_DISMISSED = "update_dismissed"
 
@@ -39,15 +41,13 @@ object Updater {
 
     /**
      * 更新源：GitHub raw 为第一手源（有系统代理走代理，失败回落直连以兼容 VPN 模式），
-     * Gitee 为国内保底源。镜像列表与 scripts/update-config.mjs 的 FEEDS 保持一致，
-     * github 源为手机端独有（桌面端靠系统代理直连 GitHub）。
+     * gh-proxy 为 GitHub 加速镜像，Gitee 为国内保底源。CDN（jsdelivr 系列）缓存经常滞后，
+     * 已全部移除——版本判定宁可用直连慢源，也不用可能发旧数据的缓存。
      */
     private val FEEDS = listOf(
         Feed("github", "https://raw.githubusercontent.com/zk26/Douyin_FireHelper/main/update/latest.json", GH_TIMEOUT_MS),
-        Feed("gitee", "https://gitee.com/ikee002/Douyin_FireHelper/raw/main/update/latest.json"),
-        Feed("jsdelivr-gcore", "https://gcore.jsdelivr.net/gh/zk26/Douyin_FireHelper@main/update/latest.json"),
-        Feed("jsdelivr-testingcf", "https://testingcf.jsdelivr.net/gh/zk26/Douyin_FireHelper@main/update/latest.json"),
-        Feed("jsdmirror", "https://cdn.jsdmirror.com/gh/zk26/Douyin_FireHelper@main/update/latest.json")
+        Feed("gh-proxy", "https://gh-proxy.com/https://raw.githubusercontent.com/zk26/Douyin_FireHelper/main/update/latest.json", GH_TIMEOUT_MS),
+        Feed("gitee", "https://gitee.com/ikee002/Douyin_FireHelper/raw/main/update/latest.json", GITEE_TIMEOUT_MS)
     )
 
     data class Release(

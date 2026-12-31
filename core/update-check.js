@@ -25,25 +25,25 @@
   /** 保底源（Gitee 国内镜像）超时：更宽松，其余源全失败时仍能兜底 */
   var BACKUP_TIMEOUT_MS = 8000;
 
-  /** 更新源数组：顺序即优先级展示顺序，但请求是并行的；带 backup 的源为保底源 */
+  /**
+   * 更新源：GitHub raw 第一手 + gh-proxy 加速镜像 + Gitee 保底。
+   * CDN（jsdelivr 系列）缓存经常滞后发旧数据，已全部移除——宁用慢的直连源也不用旧缓存。
+   * 顺序即优先级展示顺序，但请求是并行的；带 backup 的源为保底源
+   */
   var FEEDS = [
+    {
+      name: 'github',
+      url: 'https://raw.githubusercontent.com/zk26/Douyin_FireHelper/main/update/latest.json'
+    },
+    {
+      name: 'gh-proxy',
+      url: 'https://gh-proxy.com/https://raw.githubusercontent.com/zk26/Douyin_FireHelper/main/update/latest.json'
+    },
     {
       name: 'gitee',
       url: 'https://gitee.com/ikee002/Douyin_FireHelper/raw/main/update/latest.json',
       timeoutMs: BACKUP_TIMEOUT_MS,
       backup: true
-    },
-    {
-      name: 'jsdelivr-gcore',
-      url: 'https://gcore.jsdelivr.net/gh/zk26/Douyin_FireHelper@main/update/latest.json'
-    },
-    {
-      name: 'jsdelivr-testingcf',
-      url: 'https://testingcf.jsdelivr.net/gh/zk26/Douyin_FireHelper@main/update/latest.json'
-    },
-    {
-      name: 'jsdmirror',
-      url: 'https://cdn.jsdmirror.com/gh/zk26/Douyin_FireHelper@main/update/latest.json'
     }
   ];
 

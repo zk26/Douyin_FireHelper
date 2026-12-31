@@ -150,6 +150,7 @@ fun AppRoot(vm: AppVm, version: String, onOpenLogin: () -> Unit) {
             s = s,
             onLater = { vm.dismissUpdate(ctx, release) },
             onNow = { (ctx as? android.app.Activity)?.let { vm.startUpdate(it, release) } },
+            onGithub = { vm.openUrl(ctx, "https://github.com/zk26/Douyin_FireHelper/releases/latest") },
         )
     }
 }

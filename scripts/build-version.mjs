@@ -93,8 +93,8 @@ function readAndroidVersion(desktopVersion) {
 
 /** versionCode 规则：major*10000 + minor*100 + patch */
 function toVersionCode(v) {
-  // 历史惯例：versionCode = major*10000 + minor*100 + patch*10（5.6.3→50630）。
-  // 已发布 APK 均按此公式（50610/50620/50630），不能改成 a*10000+b*100+c，
+  // 历史惯例：versionCode = major*10000 + minor*100 + patch*10（50630 这种形态）。
+  // 已发布 APK 均按此公式，不能改成 a*10000+b*100+c，
   // 否则后续版本的 versionCode 会小于已装版本，应用内更新会被系统当成降级拒绝
   const [a, b, c] = v.split('.').map(Number);
   return a * 10000 + b * 100 + c * 10;

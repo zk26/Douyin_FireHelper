@@ -18,24 +18,20 @@ export const LATEST_PATH = 'update/latest.json';
 export const VERSION_PATH = 'VERSION';
 
 /**
- * 更新源节点：三个是 jsDelivr 的 GitHub 镜像节点，实测国内直连可达。
- * cdn.jsdelivr.net 与 fastly.jsdelivr.net 会 301 到 raw.githubusercontent.com（被墙），
- * 所以不作为源；GitHub 仓库本身不需要额外配置。
+ * 更新源：GitHub raw 第一手 + gh-proxy 加速镜像 + Gitee 保底（国内直连）。
+ * CDN（jsdelivr 系列）缓存经常滞后发旧数据，已全部移除——宁用慢的直连源也不用旧缓存。
+ * 与 core/update-check.js 的 FEEDS 必须保持一致（verify-update 会交叉校验）。
  */
-export const FEED_NODES = [
-  { name: 'jsdelivr-gcore', host: 'gcore.jsdelivr.net' },
-  { name: 'jsdelivr-testingcf', host: 'testingcf.jsdelivr.net' },
-  { name: 'jsdmirror', host: 'cdn.jsdmirror.com' },
-];
+export const GH_TIMEOUT_MS = 4000;
 
-export const nodeRaw = (host, file) =>
-  `https://${host}/gh/${GITHUB.owner}/${GITHUB.repo}@${GITHUB.branch}/${file}`;
+export const githubRaw = (file) =>
+  `https://raw.githubusercontent.com/${GITHUB.owner}/${GITHUB.repo}/${GITHUB.branch}/${file}`;
 
 export const giteeRaw = (file) =>
   `https://gitee.com/${GITEE.owner}/${GITEE.repo}/raw/${GITEE.branch}/${file}`;
 
-/** 油猴 @updateURL / @downloadURL 与 latest.json 里的安装地址都用首选 jsDelivr 节点 */
-export const cdnRaw = (file) => nodeRaw(FEED_NODES[0].host, file);
+/** 油猴 @updateURL / @downloadURL 与 latest.json 里的安装地址用 Gitee raw（国内直连最稳） */
+export const cdnRaw = giteeRaw;
 
 export const githubReleasePage = () =>
   `https://github.com/${GITHUB.owner}/${GITHUB.repo}/releases`;
@@ -48,15 +44,16 @@ export const githubReleasePage = () =>
 export const BACKUP_TIMEOUT_MS = 8000;
 
 export const FEEDS = [
+  { name: 'github', url: githubRaw(LATEST_PATH), timeoutMs: GH_TIMEOUT_MS },
+  { name: 'gh-proxy', url: `https://gh-proxy.com/${githubRaw(LATEST_PATH)}`, timeoutMs: GH_TIMEOUT_MS },
   { name: 'gitee', url: giteeRaw(LATEST_PATH), timeoutMs: BACKUP_TIMEOUT_MS, backup: true },
-  ...FEED_NODES.map((n) => ({ name: n.name, url: nodeRaw(n.host, LATEST_PATH) })),
 ];
 
 /** 单源超时（毫秒），冻结值 */
 export const TIMEOUT_MS = 2500;
 
 /** 各源 host（用于 verify 断言 5 的交叉校验） */
-export const FEED_HOSTS = ['gitee.com', ...FEED_NODES.map((n) => n.host)];
+export const FEED_HOSTS = ['raw.githubusercontent.com', 'gh-proxy.com', 'gitee.com'];
 
 /** 源自身不直接请求、但重定向后会用到的 host */
 export const EXTRA_CONNECT_HOSTS = ['raw.giteeusercontent.com'];

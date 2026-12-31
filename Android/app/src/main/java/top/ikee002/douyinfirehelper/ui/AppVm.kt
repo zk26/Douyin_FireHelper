@@ -483,8 +483,16 @@ class AppVm : ViewModel() {
                 updateState { it.copy(cookieExpired = true) }
                 log("WARNING", "登录凭证已失效，请重新扫码登录")
             }
-            "sent" -> log("SUCCESS", "已发送给 ${data?.optString("username") ?: "?"}")
-            "failed" -> log("ERROR", "发送失败 ${data?.optString("username") ?: "?"}：${data?.optString("error") ?: ""}")
+            "sent" -> {
+                log("SUCCESS", "已发送给 ${data?.optString("username") ?: "?"}")
+                // 事件即时 +1，不等快照轮询（进度环要实时跳动）
+                updateState { it.copy(sent = it.sent + 1) }
+            }
+            "failed" -> {
+                val u = data?.optString("username") ?: "?"
+                log("ERROR", "发送失败 $u：${data?.optString("error") ?: ""}")
+                updateState { it.copy(failed = it.failed + 1, failedList = it.failedList + u) }
+            }
             "done" -> {
                 val st = data?.optString("status") ?: "success"
                 val sc = data?.optInt("sentCount") ?: 0

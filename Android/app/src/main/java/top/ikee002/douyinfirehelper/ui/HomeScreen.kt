@@ -48,27 +48,31 @@ fun HomeScreen(
     onResetDay: () -> Unit,
     onGoFriends: () -> Unit,
 ) {
-    Column(
-        Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 18.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(16.dp),
-    ) {
-        var showTargets by remember { mutableStateOf(false) }
-        var showFailed by remember { mutableStateOf(false) }
-        Spacer(Modifier.height(4.dp))
-        ProgressRing(s)
-        StatusBanner(s)
-        StatRow(
-            s,
-            onShowTargets = { showTargets = true },
-            onShowFailed = { showFailed = true },
-        )
-        Controls(s, onSendNow, onTogglePause, onResetDay)
-        Guide(s, onGoFriends)
-        Spacer(Modifier.height(8.dp))
+    // 弹窗必须盖住整页：不能放进 verticalScroll 的 Column（会跟着滚动、
+    // 被渲染成页面底部的一个条目），外层 Box + 全屏遮罩才是真弹窗
+    var showTargets by remember { mutableStateOf(false) }
+    var showFailed by remember { mutableStateOf(false) }
+    Box(Modifier.fillMaxSize()) {
+        Column(
+            Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 18.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            Spacer(Modifier.height(4.dp))
+            ProgressRing(s)
+            StatusBanner(s)
+            StatRow(
+                s,
+                onShowTargets = { showTargets = true },
+                onShowFailed = { showFailed = true },
+            )
+            Controls(s, onSendNow, onTogglePause, onResetDay)
+            Guide(s, onGoFriends)
+            Spacer(Modifier.height(8.dp))
+        }
         if (showTargets) DetailDialog("目标好友", s.targets, Flame) { showTargets = false }
         if (showFailed) DetailDialog("发送失败", s.failedList, Danger) { showFailed = false }
     }
@@ -179,16 +183,16 @@ private fun StatusBanner(s: AppVm.State) {
 
 private fun nextTimeShort(t: String): String = if (t.length >= 8) t.substring(0, 5) else t
 
-/** 三项数据：连续火花 / 目标 / 失败（目标与失败可点开详情） */
+/** 三项数据：连续火花 / 目标 / 失败（固定等高 78dp，目标与失败可点开详情） */
 @Composable
 private fun StatRow(s: AppVm.State, onShowTargets: () -> Unit, onShowFailed: () -> Unit) {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        StatCell("连续火花", if (s.fireDays > 0) "${s.fireDays} 天" else "--", Modifier.weight(1f), accent = Flame)
-        StatCell("目标好友", "${s.total} 人", Modifier.weight(1f), onClick = onShowTargets)
+        StatCell("连续火花", if (s.fireDays > 0) "${s.fireDays} 天" else "--", Modifier.weight(1f).height(78.dp), accent = Flame)
+        StatCell("目标好友", "${s.total} 人", Modifier.weight(1f).height(78.dp), onClick = onShowTargets)
         StatCell(
             "失败",
             s.failed.toString(),
-            Modifier.weight(1f),
+            Modifier.weight(1f).height(78.dp),
             accent = if (s.failed > 0) Danger else MaterialTheme.colorScheme.onSurface,
             onClick = onShowFailed,
         )

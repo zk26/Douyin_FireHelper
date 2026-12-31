@@ -119,14 +119,15 @@ fun RowTitle(title: String, sub: String? = null) {
     }
 }
 
-/** 数据格：标签 + 大数字（可指定强调色，可点击弹详情） */
+/** 数据格：标签 + 大数字。固定等高（外层传 height），内容垂直居中，可点击弹详情 */
 @Composable
 fun StatCell(label: String, value: String, modifier: Modifier = Modifier, accent: Color? = null, onClick: (() -> Unit)? = null) {
     Column(
-        (if (onClick != null) modifier.bounceClick(scaleDown = 0.88f, onClick = onClick) else modifier)
+        (if (onClick != null) modifier.bounceClick(scaleDown = 0.84f, onClick = onClick) else modifier)
             .clip(RoundedCornerShape(18.dp))
             .background(MaterialTheme.colorScheme.surfaceVariant)
-            .padding(horizontal = 14.dp, vertical = 12.dp)
+            .padding(horizontal = 14.dp),
+        verticalArrangement = Arrangement.Center,
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -162,7 +163,7 @@ fun PrimaryButton(
                 if (enabled) Brush.horizontalGradient(listOf(Ember, Flame))
                 else Brush.horizontalGradient(listOf(MaterialTheme.colorScheme.surfaceVariant, MaterialTheme.colorScheme.surfaceVariant))
             )
-            .bounceClick(enabled = enabled, scaleDown = 0.78f, onClick = onClick),
+            .bounceClick(enabled = enabled, scaleDown = 0.72f, onClick = onClick),
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -186,7 +187,7 @@ fun SecondaryButton(
             .height(54.dp)
             .clip(RoundedCornerShape(20.dp))
             .background(MaterialTheme.colorScheme.surfaceVariant)
-            .bounceClick(scaleDown = 0.82f, onClick = onClick),
+            .bounceClick(scaleDown = 0.78f, onClick = onClick),
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically,
     ) {

@@ -21,6 +21,7 @@
         state: app.fsm ? app.fsm.state : null,
         paused: !!app.paused,
         autoSendEnabled: !!app.autoSendEnabled,
+        currentUser: app.currentUser || '',
         sentCount: app.stats ? app.stats.count : 0,
         totalUsers: app.parsedUsers ? app.parsedUsers.length : 0,
         failedList: app.retry ? app.retry.failedList : [],

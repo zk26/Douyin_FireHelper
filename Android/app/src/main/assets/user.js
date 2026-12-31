@@ -487,6 +487,7 @@
       // 0. 会话列表直查：左侧列表里能直接看到的好友不必依赖搜索面板——
       // 点行即进聊天，绕开「输入落框但结果面板不弹」整类卡死问题
       if (await this.#tryConversationList(username)) return { ok: true };
+      this.#log.info('会话列表（含滚动）未命中，转搜索输入');
       for (let attempt = 0; attempt < 2; attempt++) {
         const r = await this.#doSearch(username, attempt);
         if (r.ok || r.permanent || attempt === 1) return r;
@@ -509,35 +510,48 @@
 
     /**
      * 会话列表直查：在左侧最近会话里按昵称找目标好友并点击进入聊天。
-     * 行级元素按 [class*="ConversationItem"] 向上取，标题取类名恰以 Itemtitle
-     * 结尾的节点（titleWrapper 同样含 "Itemtitle" 子串，用结尾锚点区分）；
-     * 昵称归一化后精确相等或目标以昵称为前缀（标题截断少字）即命中。
+     * 列表是虚拟渲染——可见区域往往只有最近几条，目标在下面时需要滚动加载，
+     * 所以逐轮扫描 + 向下滚动（最多 14 轮 × 350ms），扫完把列表滚回顶部。
+     * 标题取类名恰以 Itemtitle 结尾的节点（titleWrapper 同样含 "Itemtitle"
+     * 子串，用结尾锚点区分）；昵称归一化后精确相等或目标以昵称为前缀即命中。
      * 找不到 / 点错（标题不匹配）都返回 false，走正常搜索流程兜底。
      */
     async #tryConversationList(username) {
       try {
         const target = this.#norm(username);
         if (!target) return false;
-        const titles = [...document.querySelectorAll('[class*="Itemtitle"]')]
+        const scanOnce = () => [...document.querySelectorAll('[class*="Itemtitle"]')]
           .filter(el => this.#isVisible(el) && !this.#ownUi(el) &&
             /(^|\s)\S*Itemtitle$/.test(String(el.className || '').trim()));
-        for (const t of titles) {
-          const s = this.#norm(t.textContent);
-          if (!s || (s !== target && !target.startsWith(s))) continue;
-          const row = t.closest('[class*="ConversationItem"]');
-          if (!row) continue;
-          const h = row.getBoundingClientRect().height;
-          if (h <= 0 || h > 200) continue; // 行高护栏：防误点容器
-          this.#log.info(`会话列表中直接找到 ${username}，跳过搜索输入`);
-          this.#dom.clickReal(row);
-          const editorReady = await this.#waitForChatReady(4000);
-          if (!editorReady) continue;
-          const st = await this.#app.chatService.waitForChatTarget(username, 4000);
-          if (st === 'match') return true;
-          this.#log.warn('会话列表命中但聊天对象不匹配，退回搜索流程');
-          await this.#backToList();
-          return false;
+        for (let round = 0; round < 14; round++) {
+          for (const t of scanOnce()) {
+            const s = this.#norm(t.textContent);
+            if (!s || (s !== target && !target.startsWith(s))) continue;
+            const row = t.closest('[class*="ConversationItem"]');
+            if (!row) continue;
+            const h = row.getBoundingClientRect().height;
+            if (h <= 0 || h > 200) continue; // 行高护栏：防误点容器
+            this.#log.info(`会话列表中直接找到 ${username}，跳过搜索输入`);
+            this.#dom.clickReal(row);
+            const editorReady = await this.#waitForChatReady(4000);
+            if (!editorReady) continue;
+            const st = await this.#app.chatService.waitForChatTarget(username, 4000);
+            if (st === 'match') return true;
+            this.#log.warn('会话列表命中但聊天对象不匹配，退回搜索流程');
+            await this.#backToList();
+            return false;
+          }
+          // 当前可见区域没有 → 滚动加载更多；滚到底就停
+          const cont = document.querySelector('[class*="conversationConversationListwrapper"], [class*="conversation-list"]') ||
+                       scanOnce()[0]?.closest('[class*="List"]');
+          if (!cont || cont.scrollHeight <= cont.clientHeight + 8) break;
+          if (cont.scrollTop + cont.clientHeight >= cont.scrollHeight - 8) break;
+          cont.scrollTop = Math.min(cont.scrollTop + 520, cont.scrollHeight);
+          await Utils.sleep(350);
         }
+        // 恢复列表到顶部，避免残留滚动位置影响后续操作
+        const cont = document.querySelector('[class*="conversationConversationListwrapper"], [class*="conversation-list"]');
+        if (cont) { try { cont.scrollTop = 0; } catch (_) {} }
       } catch (e) {
         this.#log.debug(`会话列表直查异常: ${e.message}`);
       }
@@ -1940,6 +1954,9 @@
     get chatUsers() { return this.#chatU; }
     get paused() { return this.#paused; }
     get autoSendEnabled() { return this.#autoSendEnabled; }
+    /** 当前正在处理的好友（引擎横幅实时显示「找/发给 xx」） */
+    #curUser = '';
+    get currentUser() { return this.#curUser; }
 
     init() {
       // 幂等守卫：同一文档多次注入只初始化一次
@@ -2160,6 +2177,7 @@
       if (this.#paused || this.#running) return;
       this.#running = true;
       const u = this.getNext();
+      this.#curUser = u || '';
       try {
         if (!u) { this.logger.info('无待发送用户'); this.fsm.forceIdle(); this.#checkDone(); return; }
         this.ui.setUserStatus(`搜索: ${u}`, null);

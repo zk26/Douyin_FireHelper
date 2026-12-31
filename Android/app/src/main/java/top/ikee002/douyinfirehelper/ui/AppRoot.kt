@@ -231,31 +231,33 @@ private fun BottomBar(selected: Int, onSelect: (Int) -> Unit, modifier: Modifier
                         .offset(x = indicatorX)
                         .width(itemWidth)
                         .fillMaxHeight()
-                        .clip(RoundedCornerShape(19.dp))
-                        .background(Brush.horizontalGradient(listOf(Ember, Flame))),
+                        .padding(horizontal = 10.dp, vertical = 5.dp)
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)),
                 )
                 Row(Modifier.fillMaxSize()) {
                     items.forEach { (icon, label, idx) ->
                         val active = selected == idx
+                        val tint = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                         Box(
                             Modifier
                                 .weight(1f)
                                 .fillMaxSize()
-                                .bounceClick(scaleDown = 0.9f) { onSelect(idx) },
+                                .bounceClick(scaleDown = 0.88f) { onSelect(idx) },
                             contentAlignment = Alignment.Center,
                         ) {
                             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                 Image(
                                     painterResource(icon),
                                     contentDescription = label,
-                                    modifier = Modifier.size(20.dp),
-                                    colorFilter = ColorFilter.tint(if (active) Color.White else MaterialTheme.colorScheme.onSurfaceVariant),
+                                    modifier = Modifier.size(21.dp),
+                                    colorFilter = ColorFilter.tint(tint),
                                 )
                                 Text(
                                     label,
-                                    fontSize = 10.sp,
-                                    fontWeight = if (active) FontWeight.Bold else FontWeight.Normal,
-                                    color = if (active) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    fontSize = 10.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = tint,
                                     modifier = Modifier.padding(top = 3.dp),
                                 )
                             }

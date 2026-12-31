@@ -1,21 +1,9 @@
 <resources xmlns:tools="http://schemas.android.com/tools">
-    <!-- 暗色下系统栏图标改白 -->
-    <style name="Base.Theme.DouyinFireHelper" parent="Theme.Material3.DayNight.NoActionBar">
-        <item name="colorPrimary">@color/dfh_primary</item>
-        <item name="colorOnPrimary">@color/dfh_on_primary</item>
-        <item name="colorSecondary">@color/dfh_secondary</item>
-        <item name="colorSurface">@color/dfh_surface</item>
-        <item name="colorOutline">@color/dfh_outline</item>
-        <item name="android:colorBackground">@color/dfh_bg</item>
-        <item name="android:textColorPrimary">@color/dfh_text</item>
-        <item name="android:textColorSecondary">@color/dfh_text_dim</item>
-        <item name="android:windowBackground">@drawable/bg_app</item>
+    <!-- 暗色宿主主题：状态栏图标反白 -->
+    <style name="Theme.DouyinFireHelper" parent="Theme.AppCompat.DayNight.NoActionBar">
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:windowLightStatusBar">false</item>
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
-        <item name="android:windowLightStatusBar">false</item>
-        <item name="android:windowLightNavigationBar">false</item>
-        <item name="android:windowDrawsSystemBarBackgrounds">true</item>
     </style>
-
-    <style name="Theme.DouyinFireHelper" parent="Base.Theme.DouyinFireHelper" />
 </resources>

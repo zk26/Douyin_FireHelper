@@ -332,6 +332,29 @@ object Updater {
         return true
     }
 
+    /**
+     * 启动时清理残留安装包：apk 版本 ≤ 当前已装版本视为「已装完/已过时」，直接删除；
+     * 比当前版本新的 apk 是「下载完还没装」的场景，保留以便继续安装；tmp 残留一律删除。
+     */
+    fun cleanupStaleApk(ctx: Context) {
+        Thread {
+            try {
+                val appCtx = ctx.applicationContext
+                val dir = File(appCtx.cacheDir, "updates")
+                if (!dir.isDirectory) return@Thread
+                val installed = versionName(appCtx)
+                dir.listFiles()?.forEach { f ->
+                    val apkVer = if (f.isFile && f.name.endsWith(".apk")) {
+                        try {
+                            appCtx.packageManager.getPackageArchiveInfo(f.absolutePath, 0)?.versionName ?: "0.0.0"
+                        } catch (_: Throwable) { "0.0.0" }
+                    } else "0.0.0"
+                    if (!isNewer(apkVer, installed)) f.delete()
+                }
+            } catch (_: Throwable) { /* 清理失败不影响启动 */ }
+        }.start()
+    }
+
     // ---------------- 内部工具 ----------------
 
     private fun prefs(ctx: Context) =

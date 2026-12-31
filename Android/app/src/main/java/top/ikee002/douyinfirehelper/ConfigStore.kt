@@ -15,6 +15,8 @@ object ConfigStore {
     private const val KEY_MSG_CUSTOM = "msg_custom"
     private const val KEY_MSG_REIGNITE = "msg_reignite"
     private const val KEY_MSG_EXPIRING = "msg_expiring"
+    private const val KEY_REMIND_ENABLED = "remind_enabled"
+    private const val KEY_REMIND_TIME = "remind_time"
 
     private fun prefs(ctx: Context): SharedPreferences =
         ctx.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -66,4 +68,17 @@ object ConfigStore {
     }
 
     fun getMsgExpiring(ctx: Context): String = prefs(ctx).getString(KEY_MSG_EXPIRING, "") ?: ""
+
+    /** 每日提醒：开关 + HH:mm 时间（到点发系统通知，厂商 ROM 走各自的高优通道弹横幅） */
+    fun saveRemindEnabled(ctx: Context, enabled: Boolean) {
+        prefs(ctx).edit().putBoolean(KEY_REMIND_ENABLED, enabled).apply()
+    }
+
+    fun getRemindEnabled(ctx: Context): Boolean = prefs(ctx).getBoolean(KEY_REMIND_ENABLED, false)
+
+    fun saveRemindTime(ctx: Context, time: String) {
+        prefs(ctx).edit().putString(KEY_REMIND_TIME, time.trim()).apply()
+    }
+
+    fun getRemindTime(ctx: Context): String = prefs(ctx).getString(KEY_REMIND_TIME, "08:30") ?: "08:30"
 }

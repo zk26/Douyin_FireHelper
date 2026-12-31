@@ -33,6 +33,23 @@ class EngineService : Service() {
     private var progress = 0
     private var progressMax = 0
     private var progressIndeterminate = true
+    private var lastDate: java.time.LocalDate = java.time.LocalDate.now()
+
+    /** 跨天看门狗：每分钟对一次日期，过了 12 点立即重置引擎今日数据（暂停与否都生效） */
+    private val midnightTicker = object : Runnable {
+        private val handler = android.os.Handler(android.os.Looper.getMainLooper())
+        override fun run() {
+            val today = java.time.LocalDate.now()
+            if (today != lastDate) {
+                lastDate = today
+                if (Engine.isRunning()) {
+                    Engine.command("resetDay", null)
+                }
+                eventListener("log", """{"level":"INFO","msg":"已过午夜，自动重置今日数据"}""")
+            }
+            handler.postDelayed(this, 60_000L)
+        }
+    }
 
     private val eventListener: (String, String?) -> Unit = { ev, json -> onEvent(ev, json) }
 
@@ -42,6 +59,7 @@ class EngineService : Service() {
         super.onCreate()
         createChannel()
         Engine.addListener(eventListener)
+        midnightTicker.run()
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -148,6 +166,9 @@ class EngineService : Service() {
     }
 
     override fun onDestroy() {
+        midnightTicker.let { r ->
+            android.os.Handler(android.os.Looper.getMainLooper()).removeCallbacks(r)
+        }
         Engine.removeListener(eventListener)
         Engine.stop()
         super.onDestroy()

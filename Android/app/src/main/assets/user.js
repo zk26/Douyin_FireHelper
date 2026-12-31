@@ -484,38 +484,40 @@
         if (!inputs.length) return { ok: false, error: '未找到搜索框' };
 
         // 逐个候选框尝试：某个框输入落不进去（死的/聊天记录搜索框）或出不了结果就换下一个
-        // 第二次内部尝试放慢输入节奏：逐字慢打，给页面搜索更多反应时间
-        const slow = attempt === 1;
-        let item = null, si = inputs[0], landed = false;
+        // 每个候选框内最多 2 轮：常规逐字输入 → 放慢逐字重输（给页面搜索更久反应时间）
+        let item = null, si = inputs[0];
         for (let idx = 0; idx < inputs.length && !item; idx++) {
           si = inputs[idx];
           if (idx > 0) this.#log.warn(`搜索框 #${idx} 无结果，换候选框 #${idx + 1} 重试`);
           // 已被页面卸载的游离节点（残留面板关闭时会被卸载）直接跳过
           if (!si.isConnected) { this.#log.warn(`搜索框 #${idx + 1} 已从页面移除，跳过`); continue; }
-          si.focus(); this.#dom.click(si); await Utils.sleep(100);
-          this.#dom.setReactVal(si, ''); await Utils.sleep(200);
-          // 手机端：真实编辑管线逐字输入（一个字一个字打，不整串贴入）
-          landed = await this.#dom.typeViaCommand(si, username, slow) && this.#typedOk(si, username);
-          if (!landed) await this.#dom.typeChars(si, username, slow);
-          await Utils.sleep(150);
-          // 输入落框校验：没落进去立即换下一个候选，不白白等回车和结果超时
-          if (!this.#typedOk(si, username)) {
-            landed = false;
-            this.#log.warn(`输入未落框（候选 #${idx + 1} 类名 ${String(si.className || si.tagName).slice(0, 60)}），换下一个搜索框`);
-            this.#dom.setReactVal(si, '');
-            continue;
-          }
-          this.#log.info(`已输入: ${username}`);
+          for (let round = 0; round < 2 && !item; round++) {
+            const slow = round === 1 || attempt === 1;
+            si.focus(); this.#dom.click(si); await Utils.sleep(100);
+            this.#dom.setReactVal(si, ''); await Utils.sleep(200);
+            // 手机端：真实编辑管线逐字输入（一个字一个字打，不整串贴入）
+            const landed = await this.#dom.typeViaCommand(si, username, slow) && this.#typedOk(si, username);
+            if (!landed) await this.#dom.typeChars(si, username, slow);
+            await Utils.sleep(150);
+            // 输入落框校验：没落进去立即换下一个候选，不白白等回车和结果超时
+            if (!this.#typedOk(si, username)) {
+              this.#log.warn(`输入未落框（候选 #${idx + 1} 第 ${round + 1} 轮，类名 ${String(si.className || si.tagName).slice(0, 50)}），换下一个搜索框`);
+              this.#dom.setReactVal(si, '');
+              break;
+            }
+            this.#log.info(`已输入: ${username}${slow ? '（慢速档）' : ''}`);
 
-          // 逐字输入已产生完整 input 事件流，页面搜索多半随输入去抖触发：
-          // 先等结果面板自己弹出，弹不出来再回车兜底（部分页面没有「搜索」提交按钮，
-          // 结果匹配与聊天对象校验在后面各环节）
-          item = await this.#waitForSearchResult(username, slow ? 3500 : 2500);
-          if (item) {
-            this.#log.info('输入即出结果，跳过回车');
-          } else {
+            // 逐字输入已产生完整 input 事件流，页面搜索多半随输入去抖触发：
+            // 先等结果面板自己弹出，弹不出来再回车兜底；仍不出结果就进下一轮慢速重输
+            item = await this.#waitForSearchResult(username, slow ? 3500 : 2500);
+            if (item) { this.#log.info('输入即出结果，跳过回车'); break; }
             await this.#pressEnter(si);
             item = await this.#waitForSearchResult(username, 6000);
+            if (!item && round === 0) {
+              this.#log.warn('第 1 轮未出结果，清空后放慢节奏重输再试');
+              this.#dom.setReactVal(si, '');
+              await Utils.sleep(400);
+            }
           }
           if (!item) this.#dom.setReactVal(si, '');
         }
@@ -1127,21 +1129,29 @@
         }
       }
       if (!sent) {
-        // 发送确认兜底：编辑器没清空时以「最后一条消息是自己发的」为准；
-        // 确认不了就清空输入框并如实报失败，绝不虚报成功
-        await Utils.sleep(300);
-        sent = await this.#verifyLastMessage(cleanMsg);
-        if (sent) this.#log.info('编辑器未清空，但最后一条消息为本条，视为发送成功');
-        else {
-          try { this.#dom.inputMsg(editor, ''); } catch (_) {}
-          this.#log.error('发送未确认：编辑器未清空且最后一条消息不匹配，报失败');
+        // 第二次 Enter 补按：编辑器仍保有完整内容说明第一次 Enter 没触发发送
+        // （真发出去抖音会清空编辑器，此时几乎无双发风险）
+        this.#log.warn('Enter 后编辑器仍有内容，补按一次 Enter 重试');
+        try { this.#dom.enterToSend(editor); } catch (_) {}
+        for (let i = 0; i < 8 && !sent; i++) {
+          await Utils.sleep(400);
+          if (isEditorEmpty(editor)) {
+            sent = true;
+            this.#log.success('二次 Enter 后发送成功');
+          }
         }
       }
-
-      // P1: 发送后校验 - 检测最新消息是否是自己发的
-      if (sent) {
+      if (!sent) {
+        // 发送确认兜底：编辑器始终未清空时以「最近几条消息里确有自己发的本条」为准
         await Utils.sleep(300);
         sent = await this.#verifyLastMessage(cleanMsg);
+        if (sent) this.#log.info('编辑器未清空，但消息列表确有本条，视为发送成功');
+      }
+      if (!sent) {
+        // 确认不了就清空输入框并如实报失败，让上层重试——绝不虚报成功漏发好友
+        try { this.#dom.inputMsg(editor, ''); } catch (_) {}
+        this.#log.error('发送未确认：编辑器未清空且消息列表无本条，报失败');
+        return { ok: false, error: '发送未确认' };
       }
 
       // 异步更新火花天数和UI，不阻塞返回
@@ -1154,24 +1164,29 @@
       return { ok: true };
     }
 
-    /** P1: 校验最后一条消息是否是自己发的 */
+    /**
+     * P1: 校验「最近几条消息里是否存在自己发的本条」。
+     * 只看最后一条会被渲染延迟/时间分割线带偏，这里查最近 3 条并轮询 3 轮。
+     */
     async #verifyLastMessage(expectedMsg) {
       try {
-        const msgList = document.querySelectorAll('[class*="message"], [class*="msg-item"], [class*="chat-message"]');
-        if (msgList.length === 0) return true; // 无法检测时默认成功
-        const lastMsg = msgList[msgList.length - 1];
-        const isSelf = lastMsg.classList.toString().includes('self') || lastMsg.classList.toString().includes('right') || lastMsg.querySelector('[class*="self"]') !== null;
-        if (!isSelf) {
-          this.#log.warn('最后一条消息不是自己发的');
-          return false;
+        for (let round = 0; round < 3; round++) {
+          if (round > 0) await Utils.sleep(600);
+          const msgList = document.querySelectorAll('[class*="message"], [class*="msg-item"], [class*="chat-message"]');
+          if (msgList.length === 0) return true; // 无法检测时默认成功
+          const expected = expectedMsg.trim();
+          for (let k = 1; k <= Math.min(3, msgList.length); k++) {
+            const el = msgList[msgList.length - k];
+            const cls = el.classList.toString();
+            const isSelf = cls.includes('self') || cls.includes('right') ||
+              el.querySelector('[class*="self"]') !== null || el.querySelector('[class*="mine"]') !== null;
+            if (!isSelf) continue;
+            const text = (el.innerText || '').trim();
+            if (text.includes(expected) || expected.includes(text.substring(0, 20))) return true;
+          }
         }
-        const msgText = (lastMsg.innerText || '').trim();
-        const expected = expectedMsg.trim();
-        if (msgText.includes(expected) || expected.includes(msgText.substring(0, 20))) {
-          return true;
-        }
-        this.#log.debug('消息内容匹配验证跳过');
-        return true;
+        this.#log.warn('最近 3 条消息里没有确认到本条（可能渲染延迟）');
+        return false;
       } catch (e) {
         this.#log.debug(`消息校验异常: ${e.message}`);
         return true; // 异常时默认成功
@@ -1269,9 +1284,10 @@
     #check() {
       const prevCheck = this.#lastCheckAt;
       this.#lastCheckAt = Date.now();
-      if (!this.#ready || this.#app.paused || !this.#app.autoSendEnabled || this.#app.fsm.state !== 'Idle') return;
+      // 跨天重置不受暂停/状态守卫影响：过了 12 点立即重置今日数据（已发送/失败/进度）
       const t = Utils.today();
       if (this.#app.stats.date !== t) { this.#log.info('新的一天'); this.#app.resetDay(); }
+      if (!this.#ready || this.#app.paused || !this.#app.autoSendEnabled || this.#app.fsm.state !== 'Idle') return;
       // 没有目标用户时不要启动发送，避免每 15 秒空跑
       if (!this.#app.config.hasTargetUsers) return;
       if (this.#app.parsedUsers.every(u => this.#app.stats.isSent(u) || this.#app.retry.failed(u))) { this.#app.checkDone(); return; }
@@ -1731,7 +1747,9 @@
       this.callbackService = new CallbackService(this);
       this.ui = new UI(this);
       this.#fireMap = this.storage.get('userFireDays', {});
-      this.#paused = this.storage.get('isPaused', false);
+      // 每次引擎启动都是全新会话：不接续上一次的暂停态（修复每次打开都显示「已暂停/未启动」）
+      this.#paused = false;
+      this.storage.set('isPaused', false);
       this.#autoSendEnabled = this.storage.get('autoSendEnabled', true);
       this.parseUsers();
     }

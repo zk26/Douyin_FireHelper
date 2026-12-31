@@ -1,16 +1,53 @@
 package top.ikee002.douyinfirehelper
 
-import android.annotation.SuppressLint
 import android.os.Bundle
-import android.view.View
-import android.view.ViewGroup
 import android.widget.FrameLayout
-import android.widget.ImageView
-import android.widget.TextView
-import androidx.appcompat.app.AppCompatActivity
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
+import top.ikee002.douyinfirehelper.ui.CardStroke
+import top.ikee002.douyinfirehelper.ui.CardStrokeDark
+import top.ikee002.douyinfirehelper.ui.LocalDarkTheme
 
 /**
  * 可视化调试（有头模式）：把引擎正在操作的离屏 WebView 挂到本页实时显示，
@@ -20,102 +57,179 @@ import androidx.core.view.WindowInsetsCompat
  * 布局：画面卡片按 1280×800 桌面视口等比贴合居中（卡片包住画面，不再
  * 撑满整屏留下大片空白），提示收成一行胶囊紧贴顶栏。
  */
-class DebugActivity : AppCompatActivity() {
+class DebugActivity : ComponentActivity() {
 
-    private lateinit var stage: FrameLayout
-    private lateinit var card: FrameLayout
-    private lateinit var container: FrameLayout
-    private lateinit var emptyView: TextView
-    private lateinit var refreshBtn: ImageView
-    private var attached: android.webkit.WebView? = null
-
-    @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         WindowCompat.setDecorFitsSystemWindows(window, false)
-        setContentView(R.layout.activity_debug)
+        // 边到边由 Compose 内部处理（背景延伸到系统栏后面，内容用 insets 避让）
+        setContent { DebugScreen(onBack = { finish() }) }
+    }
+}
 
-        val root = findViewById<View>(R.id.debug_root)
-        ViewCompat.setOnApplyWindowInsetsListener(root) { v, insets ->
-            val bars = insets.getInsets(
-                WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
-            )
-            v.setPadding(bars.left, bars.top, bars.right, bars.bottom)
-            insets
+private const val VIEW_W = 1280
+private const val VIEW_H = 800
+private const val CARD_PAD_DP = 6f
+
+@Composable
+private fun DebugScreen(onBack: () -> Unit) {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    // 「重新挂载」：rev+1 解挂再挂回，AndroidView 以 rev 为 key 重建
+    var rev by remember { mutableIntStateOf(0) }
+    var stageSize by remember { mutableStateOf(IntSize.Zero) }
+    val dark = LocalDarkTheme.current
+    val density = LocalDensity.current.density
+    val bg = if (dark) {
+        Brush.verticalGradient(listOf(Color(0xFF141031), Color(0xFF08080F)))
+    } else {
+        Brush.verticalGradient(listOf(Color(0xFFEEF0FF), Color(0xFFFDFBFF)))
+    }
+
+    val attached = Engine.isRunning()
+    val scale = if (stageSize.width > 0 && stageSize.height > 0) {
+        minOf(
+            (stageSize.width / density - CARD_PAD_DP * 2) / VIEW_W,
+            (stageSize.height / density - CARD_PAD_DP * 2) / VIEW_H,
+        ).coerceAtLeast(0f)
+    } else 0f
+
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(bg),
+    ) {
+        Column(
+            Modifier
+                .fillMaxSize()
+                .windowInsetsPadding(WindowInsets.statusBars)
+                .padding(horizontal = 16.dp)
+                .windowInsetsPadding(WindowInsets.navigationBars),
+        ) {
+            // 顶栏
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .height(60.dp)
+                    .padding(top = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(
+                    Modifier
+                        .size(40.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(MaterialTheme.colorScheme.surfaceVariant)
+                        .clickable(onClick = onBack),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Image(
+                        painterResource(R.drawable.ic_back),
+                        contentDescription = "返回",
+                        modifier = Modifier.size(18.dp),
+                        colorFilter = ColorFilter.tint(MaterialTheme.colorScheme.onSurfaceVariant),
+                    )
+                }
+                Column(Modifier.weight(1f).padding(start = 12.dp)) {
+                    Text("可视化调试", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onBackground)
+                    Text(
+                        "实时显示引擎操作的抖音页面，出问题请截图",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(top = 2.dp),
+                    )
+                }
+                if (attached) {
+                    Box(
+                        Modifier
+                            .size(40.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(MaterialTheme.colorScheme.surfaceVariant)
+                            .clickable { rev++ },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Image(
+                            painterResource(R.drawable.ic_refresh),
+                            contentDescription = "重新挂载画面",
+                            modifier = Modifier.size(18.dp),
+                            colorFilter = ColorFilter.tint(MaterialTheme.colorScheme.onSurfaceVariant),
+                        )
+                    }
+                }
+            }
+
+            // 提示胶囊：一行收住，给画面舞台腾空间
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(top = 6.dp)
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(MaterialTheme.colorScheme.surfaceVariant)
+                    .padding(horizontal = 12.dp, vertical = 9.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Image(
+                    painterResource(R.drawable.ic_tip),
+                    contentDescription = null,
+                    modifier = Modifier.size(15.dp),
+                    colorFilter = ColorFilter.tint(MaterialTheme.colorScheme.primary),
+                )
+                Text(
+                    "保持本页打开即可实时观看；返回后引擎继续离屏运行。",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(start = 8.dp),
+                )
+            }
+
+            // 画面舞台：卡片按视口比例贴合居中，上下不再留大白边
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+                    .padding(top = 10.dp)
+                    .onSizeChanged { stageSize = it },
+                contentAlignment = Alignment.Center,
+            ) {
+                if (!attached) {
+                    Text(
+                        "引擎未运行，画面待挂载",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                } else if (scale > 0f) {
+                    Box(
+                        Modifier
+                            .width((VIEW_W * scale + CARD_PAD_DP * 2).dp)
+                            .height((VIEW_H * scale + CARD_PAD_DP * 2).dp)
+                            .clip(RoundedCornerShape(18.dp))
+                            .background(MaterialTheme.colorScheme.onBackground)
+                            .border(1.dp, if (dark) CardStrokeDark else CardStroke, RoundedCornerShape(18.dp))
+                            .padding(CARD_PAD_DP.dp),
+                    ) {
+                        // WebView 挂载点：视口 1280×800 px 等比缩放到卡片内部；rev 变化时整体重挂
+                        androidx.compose.runtime.key(rev) {
+                            AndroidView(
+                                modifier = Modifier.fillMaxSize(),
+                                factory = { _ ->
+                                    val wv = Engine.peek() ?: android.view.View(ctx)
+                                    (wv.parent as? android.view.ViewGroup)?.removeView(wv)
+                                    wv.layoutParams = FrameLayout.LayoutParams(VIEW_W, VIEW_H)
+                                    wv.pivotX = 0f
+                                    wv.pivotY = 0f
+                                    wv.scaleX = scale * density
+                                    wv.scaleY = scale * density
+                                    wv
+                                },
+                                update = { v ->
+                                    v.pivotX = 0f
+                                    v.pivotY = 0f
+                                    v.scaleX = scale * density
+                                    v.scaleY = scale * density
+                                },
+                            )
+                        }
+                    }
+                }
+            }
         }
-
-        findViewById<ImageView>(R.id.btn_debug_back).setOnClickListener { finish() }
-        refreshBtn = findViewById(R.id.btn_debug_refresh)
-        refreshBtn.setOnClickListener { attach(force = true) }
-        stage = findViewById(R.id.debug_stage)
-        card = findViewById(R.id.debug_web_card)
-        container = findViewById(R.id.debug_web_container)
-        emptyView = findViewById(R.id.debug_empty)
-        // 卡片按圆角裁切 WebView，避免画面角顶出玻璃卡描边
-        card.clipToOutline = true
-        // 卡片/舞台尺寸变化（首次布局 / 旋转）时重新等比缩放居中
-        container.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> fit() }
-        stage.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> fit() }
-    }
-
-    override fun onResume() {
-        super.onResume()
-        attach()
-    }
-
-    override fun onDestroy() {
-        detach()
-        super.onDestroy()
-    }
-
-    private fun attach(force: Boolean = false) {
-        if (!Engine.isRunning()) {
-            emptyView.visibility = View.VISIBLE
-            card.visibility = View.GONE
-            refreshBtn.visibility = View.GONE
-            return
-        }
-        val wv = Engine.peek() ?: return
-        emptyView.visibility = View.GONE
-        card.visibility = View.VISIBLE
-        refreshBtn.visibility = View.VISIBLE
-        if (attached === wv && wv.parent === container && !force) { fit(); return }
-        detach()
-        attached = wv
-        (wv.parent as? ViewGroup)?.removeView(wv)
-        container.addView(wv, FrameLayout.LayoutParams(Engine.VIEW_W, Engine.VIEW_H))
-        fit()
-    }
-
-    private fun detach() {
-        val wv = attached ?: return
-        attached = null
-        (wv.parent as? ViewGroup)?.removeView(wv)
-    }
-
-    /** 桌面视口 1280×800 等比缩放，并把画面卡片收缩到正好包住画面后居中 */
-    private fun fit() {
-        val wv = attached ?: return
-        val sw = stage.width
-        val sh = stage.height
-        if (sw == 0 || sh == 0) return
-        val s = minOf(sw.toFloat() / Engine.VIEW_W, sh.toFloat() / Engine.VIEW_H)
-        val w = (Engine.VIEW_W * s).toInt()
-        val h = (Engine.VIEW_H * s).toInt()
-        // 卡片 = 画面 + 自身 6dp 内边距，让玻璃卡贴合画面而不是撑满舞台
-        val lp = card.layoutParams as FrameLayout.LayoutParams
-        val targetW = w + card.paddingLeft + card.paddingRight
-        val targetH = h + card.paddingTop + card.paddingBottom
-        if (lp.width != targetW || lp.height != targetH) {
-            lp.width = targetW
-            lp.height = targetH
-            card.layoutParams = lp
-        }
-        wv.pivotX = 0f
-        wv.pivotY = 0f
-        wv.scaleX = s
-        wv.scaleY = s
-        wv.translationX = 0f
-        wv.translationY = 0f
     }
 }

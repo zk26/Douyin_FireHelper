@@ -1,11 +1,11 @@
 <p align="center">
-  <img src="https://free.picui.cn/free/2025/11/23/69226264aca4e.png" width="100" height="100" alt="续火花助手">
+  <img src=".screenshots/logo.png" width="100" height="100" alt="续火花助手">
 </p>
 
 <h1 align="center">续火花助手</h1>
 
 <p align="center">
-  <strong>抖音聊天自动续火油猴脚本</strong>
+  <strong>抖音聊天自动续火 · 油猴脚本 / Windows 便携版 / Android App 三端支持</strong>
 </p>
 
 <p align="center">
@@ -14,6 +14,20 @@
   <img src="https://img.shields.io/badge/Tampermonkey-✅-brightgreen?style=flat-square" alt="Tampermonkey">
   <img src="https://img.shields.io/badge/平台-抖音-blue?style=flat-square" alt="Platform">
 </p>
+
+---
+
+## 界面预览
+
+<table>
+  <tr>
+    <td width="33%" align="center"><img src=".screenshots/userscript-panel.png" alt="油猴脚本悬浮面板"><br><sub><b>油猴脚本</b> · 网页悬浮面板</sub></td>
+    <td width="33%" align="center"><img src=".screenshots/desktop-console.png" alt="Windows 便携版控制台"><br><sub><b>Windows 便携版</b> · 控制台</sub></td>
+    <td width="33%" align="center"><img src=".screenshots/mobile-home.jpg" alt="Android App 续火主控页"><br><sub><b>Android App</b> · 续火主控页</sub></td>
+  </tr>
+</table>
+
+> 手机端皮肤持续更新中，更多主题界面会陆续加到这里。
 
 ---
 
@@ -228,6 +242,18 @@ node scripts/verify-update.mjs
 ```
 
 ## 更新日志
+
+### v5.6.1（手机端）
+
+- **修复发送误报失败/重复发送**：Enter 发送成功后抖音会重建编辑器 DOM 节点，脚本沿用旧节点一直读到「未清空」，导致明明已发出却报失败、重试又重复发；现在每次校验前检查节点是否还在文档里，脱离就重新抓取当前编辑器
+- **发送按钮兜底扩找**：按类名 send/Send 在输入区容器内扩大搜索（含图标按钮），找不到再回退全页「发送」文本按钮
+- **消息校验加强**：文本归一化比对（剥空白/变音符）与输入校验同规则，emoji 不会再对不上；校验范围限定聊天面板并排除脚本自身 UI
+- **悬浮调试窗默认隐藏**：进入页面后不再常显，只在右上角留一个小圆点，点开才展开（显示状态会记住），不再遮挡聊天页的发送按钮区域
+
+### v5.4.17（电脑端）
+
+- **修复更新检测永远显示「已是最新」**：检查逻辑误用 latest.json 顶层 version（JS 油猴端版本）比对，桌面端发新版不动顶层时永远检测不到；现在改用 `windows.version` 比对，多源竞速按端内版本取最高，CDN 旧缓存不再干扰
+- 修复补加好友后无法补发：立即发送前强制补推未同步配置（随 5.4.16 一并生效）
 
 ### v5.5.0（手机端）
 

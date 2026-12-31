@@ -69,17 +69,27 @@ function fetchRequest(url, timeoutMs, cb) {
 async function checkForUpdate(opts) {
   const { core, localVersion } = opts || {};
   if (!core || typeof core.raceLatest !== 'function') return { ok: false, reason: 'no-core' };
+  // 桌面端版本提取：用 windows.version 比对（顶层 version 是 JS 油猴端版本，
+  // 桌面发新版不抬顶层时靠顶层字段比对会永远「已是最新」）；无 windows 段时回退顶层
+  const pickWin = (json) => (json && json.windows && json.windows.version) || (json && json.version) || '';
   try {
-    const r = await core.raceLatest({ feeds: core.FEEDS, request: fetchRequest, timeoutMs: core.TIMEOUT_MS, floor: localVersion });
+    const r = await core.raceLatest({
+      feeds: core.FEEDS,
+      request: fetchRequest,
+      timeoutMs: core.TIMEOUT_MS,
+      floor: localVersion,
+      pickVersion: pickWin,
+    });
     if (!r || !r.ok) return { ok: false, reason: 'offline', elapsed: r && r.elapsed };
+    const remote = pickWin(r.latest);
     return {
       ok: true,
       local: localVersion,
-      remote: r.latest.version,
+      remote,
       latest: r.latest,
       source: r.source,
       elapsed: r.elapsed,
-      isNewer: core.isNewer(r.latest.version, localVersion),
+      isNewer: core.isNewer(remote, localVersion),
     };
   } catch (err) {
     return { ok: false, reason: 'exception' };

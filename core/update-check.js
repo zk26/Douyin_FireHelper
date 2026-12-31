@@ -102,6 +102,10 @@
     var timeoutMs = options.timeoutMs || TIMEOUT_MS;
     var clock = options.now || function () { return Date.now(); };
     var floor = options.floor || null;
+    // 端内版本提取器：默认取顶层 version（JS 端）；桌面端传入取 windows.version
+    var pick = typeof options.pickVersion === 'function'
+      ? options.pickVersion
+      : function (json) { return json && json.version; };
     var startedAt = clock();
 
     return new Promise(function (resolve) {
@@ -149,11 +153,11 @@
           handled = true;
           if (settled) return;
           if (res && res.ok && isValidLatest(res.json)) {
-            if (!best || compareSemver(res.json.version, best.json.version) > 0) {
+            if (!best || compareSemver(pick(res.json), pick(best.json)) > 0) {
               best = { json: res.json, feed: feed };
             }
             // 已经比本地新：不必等其余源
-            if (floor && compareSemver(best.json.version, floor) > 0) { win(); return; }
+            if (floor && compareSemver(pick(best.json), floor) > 0) { win(); return; }
           } else {
             errors.push({ source: feed.name, reason: res && res.reason ? res.reason : 'invalid' });
           }

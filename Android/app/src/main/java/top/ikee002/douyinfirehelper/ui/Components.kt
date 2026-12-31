@@ -119,16 +119,22 @@ fun RowTitle(title: String, sub: String? = null) {
     }
 }
 
-/** 数据格：标签 + 大数字（可指定强调色） */
+/** 数据格：标签 + 大数字（可指定强调色，可点击弹详情） */
 @Composable
-fun StatCell(label: String, value: String, modifier: Modifier = Modifier, accent: Color? = null) {
+fun StatCell(label: String, value: String, modifier: Modifier = Modifier, accent: Color? = null, onClick: (() -> Unit)? = null) {
     Column(
-        modifier
+        (if (onClick != null) modifier.bounceClick(scaleDown = 0.88f, onClick = onClick) else modifier)
             .clip(RoundedCornerShape(18.dp))
             .background(MaterialTheme.colorScheme.surfaceVariant)
             .padding(horizontal = 14.dp, vertical = 12.dp)
     ) {
-        Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (onClick != null) {
+                Spacer(Modifier.width(4.dp))
+                Text("›", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
         Spacer(Modifier.height(5.dp))
         Text(
             value,
@@ -139,7 +145,7 @@ fun StatCell(label: String, value: String, modifier: Modifier = Modifier, accent
     }
 }
 
-/** 主按钮：焰橙渐变底 */
+/** 主按钮：焰橙渐变底。按压回缩 0.78 + 快弹簧，反馈要「一按就陷下去」 */
 @Composable
 fun PrimaryButton(
     text: String,
@@ -156,7 +162,7 @@ fun PrimaryButton(
                 if (enabled) Brush.horizontalGradient(listOf(Ember, Flame))
                 else Brush.horizontalGradient(listOf(MaterialTheme.colorScheme.surfaceVariant, MaterialTheme.colorScheme.surfaceVariant))
             )
-            .bounceClick(enabled = enabled, onClick = onClick),
+            .bounceClick(enabled = enabled, scaleDown = 0.78f, onClick = onClick),
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -180,7 +186,7 @@ fun SecondaryButton(
             .height(54.dp)
             .clip(RoundedCornerShape(20.dp))
             .background(MaterialTheme.colorScheme.surfaceVariant)
-            .bounceClick(onClick = onClick),
+            .bounceClick(scaleDown = 0.82f, onClick = onClick),
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically,
     ) {

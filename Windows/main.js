@@ -1,6 +1,6 @@
 'use strict';
 
-const { app, BrowserWindow, BrowserView, ipcMain, session, shell, Notification, Tray, Menu, nativeImage, nativeTheme, net } = require('electron');
+const { app, BrowserWindow, BrowserView, ipcMain, session, shell, Notification, Tray, Menu, nativeImage, nativeTheme, net, dialog } = require('electron');
 const fs = require('fs');
 const path = require('path');
 const https = require('https');
@@ -431,7 +431,7 @@ function createUIWindow() {
     height: 760,
     minWidth: 760,
     minHeight: 600,
-    title: '抖音续火助手 v5.4.18',
+    title: '抖音续火助手 v5.4.19',
     icon: APP_ICON || undefined,
     backgroundColor: nativeTheme.shouldUseDarkColors ? '#0d0d1a' : '#f5f6fa',
     autoHideMenuBar: true,
@@ -464,7 +464,7 @@ function createUIWindow() {
 
 function createTray() {
   tray = new Tray(TRAY_ICON);
-  tray.setToolTip('抖音续火助手 v5.4.18');
+  tray.setToolTip('抖音续火助手 v5.4.19');
   const menu = Menu.buildFromTemplate([
     { label: '打开主界面', click: () => { if (!uiWin || uiWin.isDestroyed()) createUIWindow(); else { uiWin.show(); uiWin.focus(); } } },
     { type: 'separator' },
@@ -924,12 +924,21 @@ async function applyUpdate(reason) {
     // 记录目标版本：重启后启动逻辑检测到版本一致时弹「已升级」提示
     try { if (secureStore) secureStore.set('pendingUpdateVersion', info.version); } catch (_) { /* 忽略 */ }
 
-    const script = Buffer.from(buildSwapScript(exePath, tmpFile, shortcutPath), 'utf16le').toString('base64');
-    // Electron 侧先写一条标记：日志里有它而没有 "start" 就说明 powershell 没起来
+    const script = buildSwapScript(exePath, tmpFile, shortcutPath);
+    // EncodedCommand 版本在部分机器上被杀软按「隐藏的编码 PowerShell」启发式静默拦截
+    // （进程都不启动，swap.log 里只有 electron 下发标记没有 "start"）。
+    // 改为脚本落盘 .ps1 + -File 执行：内容可见可审计，拦截概率大幅降低，
+    // 中文路径问题不受影响（脚本体为纯 ASCII，弹窗文案走 base64 内嵌）
+    const ps1Path = path.join(app.getPath('temp'), 'DouyinFireHelper-swap.ps1');
     try {
-      fs.appendFileSync(path.join(app.getPath('temp'), 'DouyinFireHelper-swap.log'),
-        `[${new Date().toTimeString().slice(0, 8)}] [electron] swap 脚本已下发 (${path.basename(exePath)})\n`);
-    } catch (_) { /* 忽略 */ }
+      fs.writeFileSync(ps1Path, script, 'utf8');
+      try {
+        fs.appendFileSync(path.join(app.getPath('temp'), 'DouyinFireHelper-swap.log'),
+          `[${new Date().toTimeString().slice(0, 8)}] [electron] swap 脚本已写入 ${ps1Path} (${path.basename(exePath)})\n`);
+      } catch (_) { /* 忽略 */ }
+    } catch (e) {
+      updateLog('WARNING', `替换脚本写入失败：${e.message}`);
+    }
     // 本机实测两类坑（Node spawn powershell.exe）：
     //   1) detached: true → PS 拿不到控制台，进程静默不执行任何脚本（换了 stdio/管道都一样）；
     //   2) 不 detached → 子进程被父进程退出带走，替换脚本跑不完。
@@ -937,9 +946,8 @@ async function applyUpdate(reason) {
     // 注意 spawn().unref() 返回 undefined，不能链式接 .on()。
     const ps = spawn('cmd.exe',
       ['/c', 'start', '"DFH"', '/min', 'powershell.exe',
-        '-NoProfile', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden',
-        '-EncodedCommand', script],
-      { stdio: 'ignore', windowsHide: true });
+        '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', ps1Path],
+      { stdio: 'ignore', windowsHide: false });
     ps.on('error', (e) => {
       try {
         fs.appendFileSync(path.join(app.getPath('temp'), 'DouyinFireHelper-swap.log'),
@@ -949,6 +957,15 @@ async function applyUpdate(reason) {
 
     updateProgress('install', '下载完成，正在替换程序文件，稍后自动重启…');
     updateLog('INFO', `v${info.version} 已下载并开始替换（${reason}）`);
+    // 替换期间的明确提示：退出前 Electron 弹一次（新版启动后 swap 脚本里的
+    // 置顶弹窗会接力显示，直到替换完成自动关闭）
+    try {
+      dialog.showMessageBox({
+        type: 'info', title: '正在更新', buttons: [],
+        message: `v${info.version} 已下载完成，正在替换程序文件…`,
+        detail: '请稍候，完成后将自动重启，期间请勿进行其他操作。',
+      });
+    } catch (_) { /* 弹窗失败不影响替换 */ }
     sendToUI('update-applied', { version: info.version, reason });
     clearPending();
     // 给渲染层一点时间展示「正在替换」，随后退出；2 秒兜底强制退出

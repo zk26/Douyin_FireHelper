@@ -46,6 +46,7 @@ class AppVm : ViewModel() {
         val sent: Int = 0,
         val total: Int = 0,
         val failed: Int = 0,
+        val failedList: List<String> = emptyList(),
         val nextTime: String = "",
         // 配置
         val cookieSaved: Boolean = false,
@@ -446,6 +447,9 @@ class AppVm : ViewModel() {
                 sent = snap.optInt("sentCount", s.sent),
                 total = snap.optInt("totalUsers", s.total),
                 failed = snap.optJSONArray("failedList")?.length() ?: s.failed,
+                failedList = snap.optJSONArray("failedList")?.let { arr ->
+                    (0 until arr.length()).mapNotNull { i -> arr.optString(i).takeIf { it.isNotBlank() } }
+                } ?: s.failedList,
                 fireDays = snap.optInt("fireDays", s.fireDays),
                 nextTime = formatNextTime(snap.optString("nextTime", "")),
             )
@@ -489,6 +493,9 @@ class AppVm : ViewModel() {
             }
             "ready" -> {
                 log("INFO", "引擎就绪")
+                // 引擎就绪 = 全新会话：清掉任何残留的「已暂停」展示，
+                // 保证每次打开应用主控页显示「等待中」而不是「已暂停」
+                updateState { it.copy(paused = false) }
                 pushMsgTemplatesToEngine()
                 pushTargetsToEngine()
                 if (pendingFetchUsers) {

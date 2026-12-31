@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         续火花助手
 // @namespace    http://tampermonkey.net/
-// @version      5.4.18
+// @version      5.4.19
 // @updateURL    https://gitee.com/ikee002/Douyin_FireHelper/raw/main/update/DouyinFireHelper.meta.js
 // @downloadURL  https://gitee.com/ikee002/Douyin_FireHelper/raw/main/DouyinFireHelper.user.js
 // @description  每天自动发送续火消息，支持多用户、火花天数识别、自动重试、后端回调、历史日志。

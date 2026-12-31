@@ -484,6 +484,9 @@
     }
 
     async #searchWithRetry(username) {
+      // 0. 会话列表直查：左侧列表里能直接看到的好友不必依赖搜索面板——
+      // 点行即进聊天，绕开「输入落框但结果面板不弹」整类卡死问题
+      if (await this.#tryConversationList(username)) return { ok: true };
       for (let attempt = 0; attempt < 2; attempt++) {
         const r = await this.#doSearch(username, attempt);
         if (r.ok || r.permanent || attempt === 1) return r;
@@ -502,6 +505,43 @@
       const ed = this.#dom.$('[data-slate-editor="true"][contenteditable="true"]') ||
                  this.#dom.$('[contenteditable="true"]');
       return !!(ed && this.#isVisible(ed));
+    }
+
+    /**
+     * 会话列表直查：在左侧最近会话里按昵称找目标好友并点击进入聊天。
+     * 行级元素按 [class*="ConversationItem"] 向上取，标题取类名恰以 Itemtitle
+     * 结尾的节点（titleWrapper 同样含 "Itemtitle" 子串，用结尾锚点区分）；
+     * 昵称归一化后精确相等或目标以昵称为前缀（标题截断少字）即命中。
+     * 找不到 / 点错（标题不匹配）都返回 false，走正常搜索流程兜底。
+     */
+    async #tryConversationList(username) {
+      try {
+        const target = this.#norm(username);
+        if (!target) return false;
+        const titles = [...document.querySelectorAll('[class*="Itemtitle"]')]
+          .filter(el => this.#isVisible(el) && !this.#ownUi(el) &&
+            /(^|\s)\S*Itemtitle$/.test(String(el.className || '').trim()));
+        for (const t of titles) {
+          const s = this.#norm(t.textContent);
+          if (!s || (s !== target && !target.startsWith(s))) continue;
+          const row = t.closest('[class*="ConversationItem"]');
+          if (!row) continue;
+          const h = row.getBoundingClientRect().height;
+          if (h <= 0 || h > 200) continue; // 行高护栏：防误点容器
+          this.#log.info(`会话列表中直接找到 ${username}，跳过搜索输入`);
+          this.#dom.clickReal(row);
+          const editorReady = await this.#waitForChatReady(4000);
+          if (!editorReady) continue;
+          const st = await this.#app.chatService.waitForChatTarget(username, 4000);
+          if (st === 'match') return true;
+          this.#log.warn('会话列表命中但聊天对象不匹配，退回搜索流程');
+          await this.#backToList();
+          return false;
+        }
+      } catch (e) {
+        this.#log.debug(`会话列表直查异常: ${e.message}`);
+      }
+      return false;
     }
 
     /** 回到会话列表：进入聊天后搜索框会被聊天页盖住甚至卸载，

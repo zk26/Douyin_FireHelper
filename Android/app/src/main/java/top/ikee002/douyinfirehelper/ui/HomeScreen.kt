@@ -20,6 +20,10 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -52,13 +56,21 @@ fun HomeScreen(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
+        var showTargets by remember { mutableStateOf(false) }
+        var showFailed by remember { mutableStateOf(false) }
         Spacer(Modifier.height(4.dp))
         ProgressRing(s)
         StatusBanner(s)
-        StatRow(s)
+        StatRow(
+            s,
+            onShowTargets = { showTargets = true },
+            onShowFailed = { showFailed = true },
+        )
         Controls(s, onSendNow, onTogglePause, onResetDay)
         Guide(s, onGoFriends)
         Spacer(Modifier.height(8.dp))
+        if (showTargets) DetailDialog("目标好友", s.targets, Flame) { showTargets = false }
+        if (showFailed) DetailDialog("发送失败", s.failedList, Danger) { showFailed = false }
     }
 }
 
@@ -167,18 +179,75 @@ private fun StatusBanner(s: AppVm.State) {
 
 private fun nextTimeShort(t: String): String = if (t.length >= 8) t.substring(0, 5) else t
 
-/** 三项数据：连续火花 / 目标 / 失败 */
+/** 三项数据：连续火花 / 目标 / 失败（目标与失败可点开详情） */
 @Composable
-private fun StatRow(s: AppVm.State) {
+private fun StatRow(s: AppVm.State, onShowTargets: () -> Unit, onShowFailed: () -> Unit) {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         StatCell("连续火花", if (s.fireDays > 0) "${s.fireDays} 天" else "--", Modifier.weight(1f), accent = Flame)
-        StatCell("目标好友", "${s.total} 人", Modifier.weight(1f))
+        StatCell("目标好友", "${s.total} 人", Modifier.weight(1f), onClick = onShowTargets)
         StatCell(
             "失败",
             s.failed.toString(),
             Modifier.weight(1f),
             accent = if (s.failed > 0) Danger else MaterialTheme.colorScheme.onSurface,
+            onClick = onShowFailed,
         )
+    }
+}
+
+/** 详情弹窗：名单列表（空名单给占位说明） */
+@Composable
+private fun DetailDialog(title: String, items: List<String>, accent: Color, onClose: () -> Unit) {
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = 0.45f))
+            .bounceClick { onClose() },
+        contentAlignment = Alignment.Center,
+    ) {
+        Panel(
+            contentPadding = PaddingValues(20.dp),
+            modifier = Modifier
+                .padding(horizontal = 26.dp)
+                .fillMaxWidth()
+                .bounceClick(enabled = false) {},
+        ) {
+            Text(title, fontSize = 16.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
+            if (items.isEmpty()) {
+                Text(
+                    "暂无记录",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 12.dp),
+                )
+            } else {
+                Column(
+                    Modifier
+                        .padding(top = 12.dp)
+                        .height(280.dp)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    items.forEachIndexed { i, name ->
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                "${i + 1}.  ",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            Text(
+                                name,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = if (title == "发送失败") accent else MaterialTheme.colorScheme.onSurface,
+                            )
+                        }
+                    }
+                }
+            }
+            TextButton("关闭", onClose, modifier = Modifier.align(Alignment.CenterHorizontally).padding(top = 12.dp))
+        }
     }
 }
 

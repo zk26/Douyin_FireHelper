@@ -230,6 +230,25 @@
       return ok;
     }
 
+    /**
+     * 当前聊天输入框：取「页面最下方那个可见的富文本编辑器」。
+     * React 发送后会重建输入节点，旧节点有时仍留在文档里并保留旧文本，
+     * 按选择器取第一个会一直读到旧内容，从而把已发出误判成「未清空」→ 重复发送。
+     */
+    bottomEditor() {
+      const list = [];
+      for (const e of document.querySelectorAll('[contenteditable="true"]')) {
+        if (e.closest && (e.closest('#dfh-panel') || e.closest('#dfh-reopen'))) continue;
+        let r = null;
+        try { r = e.getBoundingClientRect(); } catch (_) { r = null; }
+        if (!r || r.width < 40 || r.height < 10) continue;
+        list.push({ e, bottom: r.bottom });
+      }
+      if (!list.length) return null;
+      list.sort((a, b) => b.bottom - a.bottom);
+      return list[0].e;
+    }
+
     /** 键盘事件 */
     keyEvent(el, type, key, opts = {}) {
       el.dispatchEvent(new KeyboardEvent(type, { key, code: key === 'Enter' ? 'Enter' : '', keyCode: 13, which: 13, shiftKey: !!opts.shiftKey, bubbles: true, cancelable: true, composed: true }));
@@ -1171,15 +1190,15 @@
         return html.length === 0 || html === '<span></span>' || html === '<p></p>';
       };
       // P0: React 重渲染会替换编辑器节点——Enter 发送成功后原节点可能脱离文档，
-      // 继续用旧引用会永远读到「未清空」而误报失败（实测导致重复发送 + 虚报失败）。
-      // 每次轮询前检查节点是否还连着，脱离就按原策略重抓当前编辑器
+      // 更坑的是有时旧节点仍留在文档里且保留旧文本（截图里输入框明明已清空、
+      // 底部显示「发送消息」占位符，脚本却一直读旧节点判定「未清空」）。
+      // 所以每次都按几何位置重新取「最下方的可见编辑器」，而不是复用旧引用
       const freshEditor = () => {
-        if (editor && editor.isConnected) return editor;
-        const el = document.querySelector('div[data-slate-editor="true"][contenteditable="true"]') ||
-                   document.querySelector('[contenteditable="true"][class*="editor"], [contenteditable="true"][class*="Editor"]') ||
-                   [...document.querySelectorAll('[contenteditable="true"]')].find(e => e.isConnected && e.offsetParent !== null);
-        if (el && el !== editor) this.#log.debug('编辑器节点已被页面重建，改用新节点校验');
-        if (el) editor = el;
+        const cur = this.#dom.bottomEditor();
+        if (cur && cur !== editor) {
+          this.#log.debug('已切换到当前可见的聊天输入框');
+          editor = cur;
+        }
         return editor;
       };
 
@@ -1256,34 +1275,43 @@
     }
 
     /**
-     * P1: 校验「最近几条消息里是否存在自己发的本条」。
-     * 只看最后一条会被渲染延迟/时间分割线带偏，这里查最近 5 条并轮询 3 轮；
-     * 文本归一化比对（剥空白/ZWJ/变音符），self 标记优先，文本严格命中也认。
+     * 校验「聊天记录里确实出现了本条消息」。
+     * 之前按 [class*="message"] 取最近 3 条，抖音的类名不含这些词，取到的是别的节点，
+     * 于是消息明明发出去了还判失败（截图里同一条发了 3 遍就是这里误判导致的重复发送）。
+     * 现在改成：在聊天面板内按「文本命中 + 取最内层元素」定位气泡，命中即成功。
      */
     async #verifyLastMessage(expectedMsg) {
       try {
-        for (let round = 0; round < 3; round++) {
-          if (round > 0) await Utils.sleep(600);
-          const scope = document.querySelector('.RightPanel') || document.querySelector('[class*="RightPanel"]') || document;
-          const msgList = [...scope.querySelectorAll('[class*="message"], [class*="msg-item"], [class*="chat-message"]')]
-            .filter(el => !el.closest('#dfh-panel') && !el.closest('#dfh-reopen'));
-          if (msgList.length === 0) return true; // 无法检测时默认成功
-          const expected = String(expectedMsg || '').replace(/[\s\u200b-\u200f\u00a0\uFEFF]/g, '');
-          let textHit = false;
-          for (let k = 1; k <= Math.min(5, msgList.length); k++) {
-            const el = msgList[msgList.length - k];
-            const cls = el.classList.toString();
-            const isSelf = cls.includes('self') || cls.includes('right') ||
-              el.querySelector('[class*="self"]') !== null || el.querySelector('[class*="mine"]') !== null;
-            const text = String(el.innerText || '').replace(/[\s\u200b-\u200f\u00a0\uFEFF]/g, '');
-            const hit = text.includes(expected) || (text.length >= 10 && expected.includes(text.slice(0, 20)));
-            if (!hit) continue;
-            if (isSelf) return true;
-            textHit = true;
+        const flat = s => String(s || '').replace(/[\s\u200b-\u200f\u00a0\uFEFF]/g, '');
+        const expected = flat(expectedMsg);
+        if (!expected) return true;
+        for (let round = 0; round < 4; round++) {
+          if (round > 0) await Utils.sleep(500);
+          const ed = this.#dom.bottomEditor();
+          const panel = document.querySelector('.RightPanel') ||
+                        document.querySelector('[class*="RightPanel"]') ||
+                        (ed && (ed.closest('[class*="Chat"]') || ed.closest('[class*="chat"]') || ed.closest('[class*="Input"]')));
+          const scope = panel || document.body;
+          const wide = !panel; // 退化成全页搜索时，用「气泡在右半边」再收一道，避免命中左侧会话预览
+          const nodes = scope.querySelectorAll('div, p, span');
+          for (const el of nodes) {
+            if (el.closest('#dfh-panel') || el.closest('#dfh-reopen')) continue;
+            const t = flat(el.innerText || el.textContent || '');
+            if (!t || !t.includes(expected)) continue;
+            // 只认最内层：父元素的文本也包含它，取最内层才是气泡本身
+            let inner = false;
+            for (const c of el.children) {
+              if (flat(c.innerText || c.textContent || '').includes(expected)) { inner = true; break; }
+            }
+            if (inner) continue;
+            let r = null;
+            try { r = el.getBoundingClientRect(); } catch (_) { r = null; }
+            if (!r || r.width < 16 || r.height < 8) continue;
+            if (wide && (r.left + r.width / 2) < window.innerWidth * 0.55) continue;
+            return true;
           }
-          if (textHit) return true;
         }
-        this.#log.warn('最近几条消息里没有确认到本条（可能渲染延迟）');
+        this.#log.warn('聊天记录里没有确认到本条（可能渲染延迟）');
         return false;
       } catch (e) {
         this.#log.debug(`消息校验异常: ${e.message}`);
@@ -1367,9 +1395,10 @@
     get ready() { return this.#ready; }
     start() {
       const d = this.#cfg.data.initialDelay || 0;
-      // 启动时把「上次检查时刻」记为当前时间：今天已过去的发送时间点不再补发，
-      // 避免一打开应用就自动群发；要立即发送请由用户手动点「立即发送」
-      this.#lastCheckAt = Date.now();
+      // 补发：把「上次检查时刻」归零，今天已经过去的发送时间点会在首轮检查时立刻触发。
+      // 原来这里记成 Date.now()，导致打开应用时当天时间点都算「已过」，只能等到第二天，
+      // 表现就是永远停在「等待中/暂停」、从不自己发送
+      this.#lastCheckAt = 0;
       if (d > 0) { this.#log.info(`等待 ${d}s`); setTimeout(() => { this.#ready = true; this.#log.info('初始延迟结束'); this.#startAuto(); }, d * 1000); }
       else { this.#ready = true; this.#startAuto(); }
       this.#next = this.#calcNext(); this.#startCD(this.#next);

@@ -240,7 +240,7 @@ private fun BottomBar(selected: Int, onSelect: (Int) -> Unit, modifier: Modifier
                             Modifier
                                 .weight(1f)
                                 .fillMaxSize()
-                                .bounceClick(scaleDown = 0.92f) { onSelect(idx) },
+                                .bounceClick(scaleDown = 0.9f) { onSelect(idx) },
                             contentAlignment = Alignment.Center,
                         ) {
                             Column(horizontalAlignment = Alignment.CenterHorizontally) {

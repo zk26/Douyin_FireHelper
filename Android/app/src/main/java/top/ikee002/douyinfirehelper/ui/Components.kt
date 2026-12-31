@@ -57,15 +57,16 @@ import androidx.compose.ui.unit.sp
 
 private val PanelShape = RoundedCornerShape(24.dp)
 
-/** 全局点击反馈：弹簧回缩动画（按下缩、松手弹回，无震动） */
-fun Modifier.bounceClick(enabled: Boolean = true, scaleDown: Float = 0.93f, onClick: () -> Unit): Modifier = composed {
+/** 全局点击反馈：按下明显回缩 + 松手弹回（弹簧过冲，无震动） */
+fun Modifier.bounceClick(enabled: Boolean = true, scaleDown: Float = 0.86f, onClick: () -> Unit): Modifier = composed {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val scale by animateFloatAsState(
         targetValue = if (pressed) scaleDown else 1f,
+        // 阻尼调低 + 刚度调高：按下瞬间「咔」地缩进去，松手带过冲弹回，反馈更明确
         animationSpec = spring(
             dampingRatio = Spring.DampingRatioMediumBouncy,
-            stiffness = Spring.StiffnessMediumLow,
+            stiffness = Spring.StiffnessMedium,
         ),
         label = "bounce",
     )
@@ -199,7 +200,7 @@ fun TextButton(
         modifier
             .clip(RoundedCornerShape(14.dp))
             .background(MaterialTheme.colorScheme.surfaceVariant)
-            .bounceClick(scaleDown = 0.9f, onClick = onClick)
+            .bounceClick(scaleDown = 0.85f, onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 9.dp),
     ) {
         Text(text, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = color)
@@ -213,7 +214,7 @@ fun Chip(text: String, onClick: () -> Unit) {
         Modifier
             .clip(RoundedCornerShape(999.dp))
             .background(MaterialTheme.colorScheme.surfaceVariant)
-            .bounceClick(scaleDown = 0.9f, onClick = onClick)
+            .bounceClick(scaleDown = 0.85f, onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 7.dp)
     ) {
         Text(text, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)

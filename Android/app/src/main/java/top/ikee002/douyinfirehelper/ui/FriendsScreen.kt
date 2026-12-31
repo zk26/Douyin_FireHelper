@@ -223,7 +223,7 @@ private fun FriendRow(name: String, avatar: android.graphics.Bitmap, checked: Bo
         Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(14.dp))
-            .bounceClick(scaleDown = 0.96f, onClick = onToggle)
+            .bounceClick(scaleDown = 0.93f, onClick = onToggle)
             .padding(horizontal = 4.dp, vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

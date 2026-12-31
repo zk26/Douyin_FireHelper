@@ -205,6 +205,10 @@ class AppVm : ViewModel() {
 
     fun sendNow(ctx: Context) {
         if (!Engine.isRunning()) { toast(ctx, "请先启动引擎"); return }
+        // 立即发送前强制补推：好友名单与定时开关可能是在引擎没跑时改的，
+        // 不补推就会出现「界面有 24 人、引擎里还是旧名单」导致漏发
+        pushTargetsToEngine()
+        pushMsgTemplatesToEngine()
         Engine.command("start", null)
         log("INFO", "已下发「立即发送」")
     }
@@ -311,6 +315,17 @@ class AppVm : ViewModel() {
             templatesPushed = true
             log("INFO", if (s.msgCustom.isBlank()) "已下发消息模板（自定义消息留空，用默认模板）" else "已下发消息模板（按配置页设置）")
         }
+    }
+
+    /** 引擎就绪即同步目标好友 + 强制开启定时发送（幂等）：
+     *  好友名单不推过去引擎就按旧名单发；定时开关可能是上次在网页面板里关掉的，
+     *  不强制打开就永远停在「等待中」，用户怎么等都不会自动发送 */
+    private fun pushTargetsToEngine() {
+        val joined = _state.value.targets.joinToString("\n")
+        if (joined.isNotBlank()) {
+            Engine.command("setTargetUsers", JSONObject().put("list", joined).toString())
+        }
+        Engine.command("setAutoSend", JSONObject().put("enabled", true).toString())
     }
 
     /** 引擎里已有的配置回填（目标好友 / 发送时间），避免用户重复输入 */
@@ -475,6 +490,7 @@ class AppVm : ViewModel() {
             "ready" -> {
                 log("INFO", "引擎就绪")
                 pushMsgTemplatesToEngine()
+                pushTargetsToEngine()
                 if (pendingFetchUsers) {
                     mainHandler.postDelayed({ appContext?.let { ctx -> if (pendingFetchUsers) doFetchUsers(ctx) } }, 1500)
                 }

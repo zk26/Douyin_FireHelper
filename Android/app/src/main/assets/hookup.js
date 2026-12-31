@@ -240,6 +240,11 @@
         case 'resume': if (app.paused) app.togglePause(); return true;
         case 'togglePause': app.togglePause(); return true;
         case 'toggleAutoSend': app.toggleAutoSend(); return true;
+        // 幂等设置定时发送开关：宿主启动时强制开启，避免上次在面板里关掉后
+        // 从此再也不会自动发送（表现就是永远「等待中」）
+        case 'setAutoSend':
+          if (args && typeof args.enabled === 'boolean' && app.autoSendEnabled !== args.enabled) app.toggleAutoSend();
+          return true;
         case 'resetDay': app.resetDay(); return true;
         case 'setConfig':
           if (args && app.config) {

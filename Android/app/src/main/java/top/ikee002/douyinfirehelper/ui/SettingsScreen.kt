@@ -155,7 +155,7 @@ fun SettingsScreen(
                                 .height(42.dp)
                                 .clip(RoundedCornerShape(16.dp))
                                 .background(if (active) MaterialTheme.colorScheme.primary.copy(alpha = 0.14f) else MaterialTheme.colorScheme.surfaceVariant)
-                                .bounceClick(scaleDown = 0.94f) { onSetTheme(value) },
+                                .bounceClick(scaleDown = 0.9f) { onSetTheme(value) },
                             contentAlignment = Alignment.Center,
                         ) {
                             Text(
@@ -221,7 +221,7 @@ private fun TemplateSection(
             .fillMaxWidth()
             .clip(RoundedCornerShape(16.dp))
             .background(MaterialTheme.colorScheme.surfaceVariant)
-            .bounceClick(scaleDown = 0.96f) { expanded = !expanded }
+            .bounceClick(scaleDown = 0.93f) { expanded = !expanded }
             .padding(horizontal = 14.dp, vertical = 12.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -294,7 +294,7 @@ private fun SponsorRow(top: androidx.compose.ui.unit.Dp = 0.dp) {
             .fillMaxWidth()
             .padding(top = top)
             .clip(RoundedCornerShape(14.dp))
-            .bounceClick(scaleDown = 0.96f) { expanded = !expanded }
+            .bounceClick(scaleDown = 0.93f) { expanded = !expanded }
             .padding(vertical = 12.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {

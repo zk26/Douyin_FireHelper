@@ -118,6 +118,7 @@
       expiringMessage: Config.MSG.expiring,
       autoRetryInterval: 10, enableCallback: false, callbackPort: 7788,
       initialDelay: 30, theme: 'dark', panelTop: null, panelLeft: null, panelRight: null,
+      panelHidden: true,
       autoSendEnabled: true,
     });
     #s; #l; #d = {};
@@ -1100,25 +1101,46 @@
         const html = (ed.innerHTML || '').replace(/<br\s*\/?>/gi, '').replace(/<\/?div>/gi, '').replace(/&nbsp;/gi, '').replace(/[\s\u200b\u00a0]/g, '').trim();
         return html.length === 0 || html === '<span></span>' || html === '<p></p>';
       };
+      // P0: React 重渲染会替换编辑器节点——Enter 发送成功后原节点可能脱离文档，
+      // 继续用旧引用会永远读到「未清空」而误报失败（实测导致重复发送 + 虚报失败）。
+      // 每次轮询前检查节点是否还连着，脱离就按原策略重抓当前编辑器
+      const freshEditor = () => {
+        if (editor && editor.isConnected) return editor;
+        const el = document.querySelector('div[data-slate-editor="true"][contenteditable="true"]') ||
+                   document.querySelector('[contenteditable="true"][class*="editor"], [contenteditable="true"][class*="Editor"]') ||
+                   [...document.querySelectorAll('[contenteditable="true"]')].find(e => e.isConnected && e.offsetParent !== null);
+        if (el && el !== editor) this.#log.debug('编辑器节点已被页面重建，改用新节点校验');
+        if (el) editor = el;
+        return editor;
+      };
+
       let sent = false;
       for (let i = 0; i < 15 && !sent; i++) {
         await Utils.sleep(400);
-        if (isEditorEmpty(editor)) {
+        if (isEditorEmpty(freshEditor())) {
           sent = true;
           this.#log.success('发送成功');
         }
       }
       if (!sent) {
-        // 编辑器迟迟没清空：补点发送按钮兜底（含手机端 send 类名按钮），点完再轮询 3 秒
+        // 编辑器迟迟没清空：补点发送按钮兜底（类名含 send/Send，范围限编辑器所在容器 + 全页），点完再轮询 3 秒
         this.#log.warn('Enter 后编辑器仍有内容，尝试点击发送按钮兜底');
-        const sendBtn = document.querySelector('.chat-btn') ||
-                        document.querySelector('[class*="sendBtn"], [class*="send-btn"], [class*="send_btn"]') ||
-                        [...document.querySelectorAll('button, [role="button"]')].find(b => (b.textContent || '').includes('发送') && b.offsetParent !== null && !b.disabled);
+        let sendBtn = document.querySelector('.chat-btn') ||
+                      document.querySelector('[class*="sendBtn"], [class*="send-btn"], [class*="send_btn"], [class*="SendBtn"]');
+        if (!sendBtn) {
+          const cont = (editor.parentElement ? editor.parentElement.closest('[class*="Chat"], [class*="chat"], [class*="Input"], [class*="input"]') : null) || document;
+          sendBtn = [...cont.querySelectorAll('[class*="send" i]')].find(el =>
+            el !== editor && el.offsetParent !== null && !el.closest('#dfh-panel') &&
+            (el.tagName === 'BUTTON' || el.getAttribute('role') === 'button' || el.querySelector('svg, img')));
+        }
+        if (!sendBtn) {
+          sendBtn = [...document.querySelectorAll('button, [role="button"]')].find(b => (b.textContent || '').includes('发送') && b.offsetParent !== null && !b.disabled);
+        }
         if (sendBtn) {
           this.#dom.click(sendBtn);
           for (let i = 0; i < 8 && !sent; i++) {
             await Utils.sleep(400);
-            if (isEditorEmpty(editor)) {
+            if (isEditorEmpty(freshEditor())) {
               sent = true;
               this.#log.success('通过发送按钮发送成功');
             }
@@ -1132,10 +1154,10 @@
         // 第二次 Enter 补按：编辑器仍保有完整内容说明第一次 Enter 没触发发送
         // （真发出去抖音会清空编辑器，此时几乎无双发风险）
         this.#log.warn('Enter 后编辑器仍有内容，补按一次 Enter 重试');
-        try { this.#dom.enterToSend(editor); } catch (_) {}
+        try { this.#dom.enterToSend(freshEditor()); } catch (_) {}
         for (let i = 0; i < 8 && !sent; i++) {
           await Utils.sleep(400);
-          if (isEditorEmpty(editor)) {
+          if (isEditorEmpty(freshEditor())) {
             sent = true;
             this.#log.success('二次 Enter 后发送成功');
           }
@@ -1149,7 +1171,7 @@
       }
       if (!sent) {
         // 确认不了就清空输入框并如实报失败，让上层重试——绝不虚报成功漏发好友
-        try { this.#dom.inputMsg(editor, ''); } catch (_) {}
+        try { this.#dom.inputMsg(freshEditor(), ''); } catch (_) {}
         this.#log.error('发送未确认：编辑器未清空且消息列表无本条，报失败');
         return { ok: false, error: '发送未确认' };
       }
@@ -1166,26 +1188,33 @@
 
     /**
      * P1: 校验「最近几条消息里是否存在自己发的本条」。
-     * 只看最后一条会被渲染延迟/时间分割线带偏，这里查最近 3 条并轮询 3 轮。
+     * 只看最后一条会被渲染延迟/时间分割线带偏，这里查最近 5 条并轮询 3 轮；
+     * 文本归一化比对（剥空白/ZWJ/变音符），self 标记优先，文本严格命中也认。
      */
     async #verifyLastMessage(expectedMsg) {
       try {
         for (let round = 0; round < 3; round++) {
           if (round > 0) await Utils.sleep(600);
-          const msgList = document.querySelectorAll('[class*="message"], [class*="msg-item"], [class*="chat-message"]');
+          const scope = document.querySelector('.RightPanel') || document.querySelector('[class*="RightPanel"]') || document;
+          const msgList = [...scope.querySelectorAll('[class*="message"], [class*="msg-item"], [class*="chat-message"]')]
+            .filter(el => !el.closest('#dfh-panel') && !el.closest('#dfh-reopen'));
           if (msgList.length === 0) return true; // 无法检测时默认成功
-          const expected = expectedMsg.trim();
-          for (let k = 1; k <= Math.min(3, msgList.length); k++) {
+          const expected = String(expectedMsg || '').replace(/[\s\u200b-\u200f\u00a0\uFEFF]/g, '');
+          let textHit = false;
+          for (let k = 1; k <= Math.min(5, msgList.length); k++) {
             const el = msgList[msgList.length - k];
             const cls = el.classList.toString();
             const isSelf = cls.includes('self') || cls.includes('right') ||
               el.querySelector('[class*="self"]') !== null || el.querySelector('[class*="mine"]') !== null;
-            if (!isSelf) continue;
-            const text = (el.innerText || '').trim();
-            if (text.includes(expected) || expected.includes(text.substring(0, 20))) return true;
+            const text = String(el.innerText || '').replace(/[\s\u200b-\u200f\u00a0\uFEFF]/g, '');
+            const hit = text.includes(expected) || (text.length >= 10 && expected.includes(text.slice(0, 20)));
+            if (!hit) continue;
+            if (isSelf) return true;
+            textHit = true;
           }
+          if (textHit) return true;
         }
-        this.#log.warn('最近 3 条消息里没有确认到本条（可能渲染延迟）');
+        this.#log.warn('最近几条消息里没有确认到本条（可能渲染延迟）');
         return false;
       } catch (e) {
         this.#log.debug(`消息校验异常: ${e.message}`);
@@ -1335,9 +1364,9 @@
     constructor(app) { this.#app = app; }
     get #log() { return this.#app.logger; }
 
-    create() { this.#injectCSS(); this.#mainPanel(); this.#reopenBtn(); this.#log.info('UI 已创建'); }
-    show() { if (this.#panel) { this.#panel.style.display = ''; this.#reopen.style.display = 'none'; } }
-    hide() { if (this.#panel) { this.#panel.style.display = 'none'; this.#reopen.style.display = 'flex'; } }
+    create() { this.#injectCSS(); this.#mainPanel(); this.#reopenBtn(); if (this.#app.config.data.panelHidden !== false) this.hide(); this.#log.info('UI 已创建'); }
+    show() { if (this.#panel) { this.#panel.style.display = ''; this.#reopen.style.display = 'none'; try { this.#app.config.update({ panelHidden: false }); } catch (_) {} } }
+    hide() { if (this.#panel) { this.#panel.style.display = 'none'; this.#reopen.style.display = 'flex'; try { this.#app.config.update({ panelHidden: true }); } catch (_) {} } }
 
     setStatus(t, c) { const el = document.getElementById('dfh-st'); if (el) { el.textContent = t; if (c) el.style.color = c; } }
     setUserStatus(t, ok) { const el = document.getElementById('dfh-ust'); if (!el) return; el.textContent = t; el.style.color = ok === true ? '#30d158' : ok === false ? '#ff453a' : '#8e8e93'; }
